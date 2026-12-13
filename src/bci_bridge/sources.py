@@ -1,0 +1,90 @@
+"""EEG sources: Lab Streaming Layer (LSL) streams published by the amplifier software."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+
+@dataclass
+class StreamDescription:
+    name: str
+    type: str
+    n_channels: int
+    sfreq: float
+    hostname: str
+    source_id: str
+    uid: str
+    info: object                     # pylsl.StreamInfo
+
+    @property
+    def label(self) -> str:
+        return f"{self.name} ({self.type or 'no type'}, {self.n_channels} ch, {self.sfreq:g} Hz, {self.hostname})"
+
+
+def list_streams(wait_s: float = 2.0) -> list[StreamDescription]:
+    """All LSL streams visible on this computer's network, EEG streams first."""
+    import pylsl
+    found = []
+    for info in pylsl.resolve_streams(wait_time=wait_s):
+        found.append(StreamDescription(info.name(), info.type(), info.channel_count(), info.nominal_srate(),
+                                       info.hostname(), info.source_id(), info.uid(), info))
+    found.sort(key=lambda s: (s.type.upper() != "EEG", s.name))
+    return found
+
+
+def find_stream(streams: list[StreamDescription], name: str | None) -> StreamDescription:
+    if not streams:
+        raise LookupError("No LSL stream found. Start your amplifier software and turn on its LSL output "
+                          "(or start the simulated amplifier).")
+    if name is None:
+        eeg = [s for s in streams if s.type.upper() == "EEG"]
+        if len(eeg) == 1:
+            return eeg[0]
+        if len(streams) == 1:
+            return streams[0]
+        raise LookupError("Several LSL streams found; choose one with --stream NAME:\n  " +
+                          "\n  ".join(s.label for s in streams))
+    for s in streams:
+        if s.name == name or s.source_id == name:
+            return s
+    raise LookupError(f"No LSL stream called {name!r}. Found:\n  " + "\n  ".join(s.label for s in streams))
+
+
+class LSLSource:
+    """Reads samples from one LSL stream."""
+
+    def __init__(self, desc: StreamDescription):
+        import pylsl
+        self.desc = desc
+        self.name = desc.name
+        self.inlet = pylsl.StreamInlet(desc.info, max_buflen=30, recover=True)
+        full = self.inlet.info(timeout=5.0)
+        self.channels, self.units, self.types = _channel_metadata(full, desc.n_channels)
+        self.sfreq = desc.sfreq
+
+    def read(self) -> np.ndarray:
+        """Whatever has arrived since the last call: (samples x channels), possibly empty."""
+        data, _ = self.inlet.pull_chunk(timeout=0.0, max_samples=8192)
+        if not data:
+            return np.empty((0, self.desc.n_channels))
+        return np.asarray(data, dtype=np.float64)
+
+    def close(self) -> None:
+        self.inlet.close_stream()
+
+
+def _channel_metadata(info, n: int) -> tuple[list[str], list[str], list[str]]:
+    """Channel labels/units/types from the stream's XML description (the LSL convention)."""
+    labels, units, types = [], [], []
+    ch = info.desc().child("channels").child("channel")
+    while not ch.empty() and len(labels) < n:
+        labels.append(ch.child_value("label") or ch.child_value("name"))
+        units.append(ch.child_value("unit"))
+        types.append(ch.child_value("type"))
+        ch = ch.next_sibling("channel")
+    if len(labels) != n or not all(labels):
+        labels = [f"Ch{i + 1}" for i in range(n)]
+        units, types = [""] * n, [""] * n
+    return labels, units, types

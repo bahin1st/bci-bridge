@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use BCI Bridge in your research, please cite it as below."
+title: "BCI Bridge: streaming EEG from any LSL amplifier to web applications"
+type: software
+authors:
+  - family-names: "Bahin"
+    given-names: "Nesar Ahmad"
+version: "1.0.0"
+date-released: "2026-12-13"
+license: GPL-3.0-or-later
+keywords:
+  - EEG
+  - brain-computer interface
+  - Lab Streaming Layer
+  - LSL
+  - WebSocket
+  - real-time

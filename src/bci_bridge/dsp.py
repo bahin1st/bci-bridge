@@ -1,0 +1,101 @@
+"""Turning an amplifier's stream into what the website expects: 500 Hz, microvolts, 100 ms frames."""
+
+from __future__ import annotations
+
+import struct
+
+import numpy as np
+from scipy.signal import butter, sosfilt, sosfilt_zi
+
+TARGET_SFREQ = 500
+FRAME_SAMPLES = 50                    # 100 ms at 500 Hz
+HEADER = struct.Struct("<IHH")        # sequence number, samples, channels (little endian)
+
+_UNITS = {"uv": 1.0, "microvolt": 1.0, "microvolts": 1.0, "µv": 1.0, "μv": 1.0,
+          "mv": 1e3, "millivolt": 1e3, "millivolts": 1e3,
+          "v": 1e6, "volt": 1e6, "volts": 1e6,
+          "nv": 1e-3, "nanovolt": 1e-3, "nanovolts": 1e-3}
+
+
+def unit_scale(unit: str | None) -> float | None:
+    """Factor converting the given unit to microvolts; None if unknown."""
+    if not unit:
+        return None
+    return _UNITS.get(unit.strip().lower())
+
+
+def guess_scale(sample: np.ndarray) -> float:
+    """For streams that don't declare units: EEG in volts has values around 1e-5, in microvolts around 1-1000."""
+    spread = float(np.median(np.abs(sample - np.median(sample, axis=0))))
+    if spread == 0:
+        return 1.0
+    if spread < 1e-3:
+        return 1e6        # volts
+    return 1.0
+
+
+class StreamResampler:
+    """Causal, chunk-by-chunk resampling to 500 Hz (results don't depend on how the input is chunked).
+
+    Faster streams are first low-pass filtered (8th-order Butterworth at 200 Hz) so nothing aliases;
+    then samples are linearly interpolated onto the 2 ms grid. The decoder only uses frequencies below
+    30 Hz, where linear interpolation is accurate.
+    """
+
+    def __init__(self, src_sfreq: float, n_channels: int, dst_sfreq: float = TARGET_SFREQ):
+        if src_sfreq <= 0:
+            raise ValueError("the stream has no nominal sampling rate; irregular streams aren't supported")
+        self.src, self.dst = float(src_sfreq), float(dst_sfreq)
+        self.step = self.src / self.dst                  # input samples per output sample
+        self.passthrough = abs(self.src - self.dst) < 1e-9
+        self.sos = None
+        if self.src > self.dst * 1.001:
+            self.sos = butter(8, 0.4 * self.dst, fs=self.src, output="sos")
+            self.zi = None
+        self.prev: np.ndarray | None = None              # last input sample of the previous chunk
+        self.pos = 0.0                                   # next output position, in input samples after `prev`
+        self.n_channels = n_channels
+
+    def push(self, chunk: np.ndarray) -> np.ndarray:
+        chunk = np.asarray(chunk, dtype=np.float64)
+        if chunk.size == 0:
+            return np.empty((0, self.n_channels))
+        if self.passthrough:
+            return chunk
+        if self.sos is not None:
+            if self.zi is None:                          # start the filter settled at the first sample's level
+                self.zi = sosfilt_zi(self.sos)[:, :, None] * chunk[0][None, None, :]
+            chunk, self.zi = sosfilt(self.sos, chunk, axis=0, zi=self.zi)
+        if self.prev is None:
+            self.prev, chunk = chunk[0], chunk[1:]
+            if len(chunk) == 0:
+                return chunk[:0]
+        x = np.vstack([self.prev[None, :], chunk])       # index 0 = previous sample
+        m = len(chunk)
+        n_out = int(np.floor((m - self.pos) / self.step)) + 1 if self.pos <= m else 0
+        positions = self.pos + self.step * np.arange(n_out)
+        i0 = np.floor(positions).astype(int)
+        frac = (positions - i0)[:, None]
+        i1 = np.minimum(i0 + 1, m)
+        out = x[i0] * (1 - frac) + x[i1] * frac
+        self.pos = (positions[-1] + self.step - m) if n_out else self.pos - m
+        self.prev = chunk[-1]
+        return out
+
+
+class Framer:
+    """Collects samples and cuts them into numbered 100 ms binary frames for the website."""
+
+    def __init__(self, n_channels: int):
+        self.n_channels = n_channels
+        self.buffer = np.empty((0, n_channels), dtype=np.float32)
+        self.seq = 0
+
+    def push(self, samples: np.ndarray) -> list[bytes]:
+        self.buffer = np.vstack([self.buffer, samples.astype(np.float32)])
+        frames = []
+        while len(self.buffer) >= FRAME_SAMPLES:
+            block, self.buffer = self.buffer[:FRAME_SAMPLES], self.buffer[FRAME_SAMPLES:]
+            frames.append(HEADER.pack(self.seq, FRAME_SAMPLES, self.n_channels) + block.astype("<f4").tobytes())
+            self.seq = (self.seq + 1) % 2**32
+        return frames
