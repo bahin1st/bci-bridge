@@ -1,4 +1,4 @@
-"""Turning an amplifier's stream into what the website expects: 500 Hz, microvolts, 100 ms frames."""
+"""Turning an amplifier's stream into what the receiver expects: its sampling rate, microvolts, 100 ms frames."""
 
 from __future__ import annotations
 
@@ -7,7 +7,8 @@ import struct
 import numpy as np
 from scipy.signal import butter, sosfilt, sosfilt_zi
 
-TARGET_SFREQ = 500
+TARGET_SFREQ = 500                    # sent unless the receiver asks for another rate
+FRAME_S = 0.1                         # one frame every 100 ms
 FRAME_SAMPLES = 50                    # 100 ms at 500 Hz
 HEADER = struct.Struct("<IHH")        # sequence number, samples, channels (little endian)
 
@@ -83,19 +84,25 @@ class StreamResampler:
         return out
 
 
-class Framer:
-    """Collects samples and cuts them into numbered 100 ms binary frames for the website."""
+def frame_samples(sfreq: float) -> int:
+    """Samples in one 100 ms frame at the given rate."""
+    return max(1, round(sfreq * FRAME_S))
 
-    def __init__(self, n_channels: int):
+
+class Framer:
+    """Collects samples and cuts them into numbered binary frames (header + float32 microvolts)."""
+
+    def __init__(self, n_channels: int, samples_per_frame: int = FRAME_SAMPLES):
         self.n_channels = n_channels
+        self.size = samples_per_frame
         self.buffer = np.empty((0, n_channels), dtype=np.float32)
         self.seq = 0
 
     def push(self, samples: np.ndarray) -> list[bytes]:
         self.buffer = np.vstack([self.buffer, samples.astype(np.float32)])
         frames = []
-        while len(self.buffer) >= FRAME_SAMPLES:
-            block, self.buffer = self.buffer[:FRAME_SAMPLES], self.buffer[FRAME_SAMPLES:]
-            frames.append(HEADER.pack(self.seq, FRAME_SAMPLES, self.n_channels) + block.astype("<f4").tobytes())
+        while len(self.buffer) >= self.size:
+            block, self.buffer = self.buffer[:self.size], self.buffer[self.size:]
+            frames.append(HEADER.pack(self.seq, self.size, self.n_channels) + block.astype("<f4").tobytes())
             self.seq = (self.seq + 1) % 2**32
         return frames

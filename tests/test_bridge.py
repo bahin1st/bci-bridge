@@ -11,6 +11,8 @@ from bci_bridge.dsp import FRAME_SAMPLES, HEADER, Framer, StreamResampler, guess
     ("http://127.0.0.1:8000/live/code123/", "ws://127.0.0.1:8000/ws/live/code123/source/"),
     ("bci.example.org/live/code123/", "wss://bci.example.org/ws/live/code123/source/"),
     ("https://bci.example.org/model/?live=code123", "wss://bci.example.org/ws/live/code123/source/"),
+    ("wss://lab.example.edu/eeg/bridge/AbC123?x=1", "wss://lab.example.edu/eeg/bridge/AbC123?x=1"),
+    ("ws://localhost:8765/bridge/AbC123", "ws://localhost:8765/bridge/AbC123"),
 ])
 def test_websocket_url(link, expected):
     assert websocket_url(link) == expected

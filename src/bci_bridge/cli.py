@@ -1,4 +1,4 @@
-"""bci-bridge: stream EEG from your amplifier to a live session on the Grasp-and-Lift BCI website.
+"""bci-bridge: stream live EEG from your amplifier to a website or application that receives it.
 
   bci-bridge                         open the window (same as double-clicking the app)
   bci-bridge list                    show the LSL streams on this network
@@ -112,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     s.set_defaults(func=cmd_list)
 
     s = sub.add_parser("connect", help="stream EEG to a live-session link")
-    s.add_argument("link", help="the session link shown on the website, e.g. https://<site>/live/<code>/")
+    s.add_argument("link", help="the session link from the receiving website: wss://... (or https://<site>/live/<code>/)")
     s.add_argument("--stream", help="name of the LSL stream (needed if there are several)")
     s.add_argument("--units", default="auto", help="units of the stream: auto (default), uV, mV or V")
     s.add_argument("--channels", help="comma-separated channel names, if the stream doesn't provide them")

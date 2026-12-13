@@ -1,4 +1,4 @@
-"""Streams EEG from a source to a live session on the website (protocol version 1)."""
+"""Streams EEG from a source to a receiver over a WebSocket (protocol version 1, see docs/PROTOCOL.md)."""
 
 from __future__ import annotations
 
@@ -12,11 +12,12 @@ from urllib.parse import urlsplit
 import numpy as np
 
 from . import __version__
-from .dsp import TARGET_SFREQ, Framer, StreamResampler, guess_scale, unit_scale
+from .dsp import TARGET_SFREQ, Framer, StreamResampler, frame_samples, guess_scale, unit_scale
 
 PROTOCOL_VERSION = 1
 POLL_S = 0.02                    # how often the source is read
 STALL_WARN_S = 3.0               # warn if the amplifier sends nothing for this long
+MAX_SFREQ = 10_000
 
 
 class BridgeError(RuntimeError):
@@ -24,17 +25,27 @@ class BridgeError(RuntimeError):
 
 
 def websocket_url(link: str) -> str:
-    """https://site/live/<code>/  ->  wss://site/ws/live/<code>/source/"""
+    """The WebSocket address for a session link.
+
+    wss://... or ws://...            used as it is (any receiver, see docs/PROTOCOL.md)
+    https://<site>/live/<code>/      the Grasp-and-Lift BCI website's session links
+    """
     link = link.strip()
     parts = urlsplit(link if "://" in link else "https://" + link)
+    if not parts.netloc:
+        raise BridgeError("That doesn't look like a link.")
+    if parts.scheme in ("ws", "wss"):
+        return link
+    if parts.scheme not in ("http", "https"):
+        raise BridgeError("The link must start with wss://, ws://, https:// or http://")
     segments = [p for p in parts.path.split("/") if p]
-    if len(segments) < 2 or segments[-2] != "live" or not parts.netloc:
-        if parts.query.startswith("live="):                   # the viewer page link also works
-            code = parts.query.split("=", 1)[1].split("&")[0]
-        else:
-            raise BridgeError("That doesn't look like a session link. It should look like https://<site>/live/<code>/")
-    else:
+    if len(segments) >= 2 and segments[-2] == "live":
         code = segments[-1]
+    elif parts.query.startswith("live="):                    # the live view's own address also works
+        code = parts.query.split("=", 1)[1].split("&")[0]
+    else:
+        raise BridgeError("That doesn't look like a session link. Use the wss:// link the receiving website "
+                          "gives you, or a link like https://<site>/live/<code>/")
     scheme = "ws" if parts.scheme == "http" else "wss"
     return f"{scheme}://{parts.netloc}/ws/live/{code}/source/"
 
@@ -58,6 +69,31 @@ def resolve_scale(units: list[str], override: str | None, first: np.ndarray | No
     return 1.0, "assumed microvolts"
 
 
+def output_rate(requested, source_sfreq: float) -> float:
+    """The rate the receiver asked for in its 'ready' message (default 500 Hz, or 'native')."""
+    if requested is None:
+        return float(TARGET_SFREQ)
+    if requested == "native":
+        return float(source_sfreq)
+    if isinstance(requested, (int, float)) and 0 < requested <= MAX_SFREQ:
+        return float(requested)
+    raise BridgeError(f"the receiver asked for an invalid sampling rate: {requested!r}")
+
+
+def describe_ready(reply: dict) -> list[str]:
+    """What to tell the user about a 'ready' reply. Every field except 'type' is optional."""
+    lines = [reply.get("message") or "Connected."]
+    if "present" in reply:
+        missing = reply.get("missing", [])
+        lines[0] = f"Connected. {len(reply['present'])} electrodes found" + \
+                   (f"; {len(missing)} will be estimated ({', '.join(missing)})." if missing else ".")
+    if "expires_in" in reply:
+        lines.append(f"Session time left: {int(reply['expires_in']) // 60} min.")
+    if reply.get("calibration_s"):
+        lines.append(f"The first {reply['calibration_s']} s calibrate the signal: the participant should sit still and relax.")
+    return lines
+
+
 class Streamer:
     """Connects a source (an object with .channels, .units, .sfreq and .read()) to a session link."""
 
@@ -72,35 +108,39 @@ class Streamer:
         self.on_event = on_event
         self.stop_event = asyncio.Event()
         self.seconds_sent = 0.0
-        self.error: str | None = None          # set when the website reports a problem
+        self.sfreq = float(TARGET_SFREQ)       # the rate actually sent, set by the receiver's 'ready'
+        self.error: str | None = None          # set when the receiver reports a problem
 
     def stop(self) -> None:
         self.stop_event.set()
 
     async def run(self) -> None:
         import websockets
-        emit = self.on_event
-        emit("info", f"Connecting to {self.url.split('/ws/')[0]} ...")
+        host = urlsplit(self.url).netloc
+        self.on_event("info", f"Connecting to {host} ...")
         try:
             ws = await websockets.connect(self.url, max_size=2**20, ping_interval=20, ping_timeout=20,
                                           open_timeout=15, user_agent_header=f"bci-bridge/{__version__}")
         except Exception as exc:                        # noqa: BLE001 (network errors come in many types)
-            raise BridgeError(f"Could not reach the website: {exc}") from None
+            raise BridgeError(f"Could not reach {host}: {exc}") from None
         async with ws:
-            await ws.send(json.dumps({"type": "hello", "version": PROTOCOL_VERSION, "channels": self.names,
-                                      "sfreq": TARGET_SFREQ, "source_sfreq": self.source.sfreq, "units": "uV",
-                                      "source": getattr(self.source, "name", "LSL stream"),
-                                      "bridge": __version__}))
+            hello = {"type": "hello", "version": PROTOCOL_VERSION, "channels": self.names, "sfreq": TARGET_SFREQ,
+                     "source_sfreq": self.source.sfreq, "units": "uV",
+                     "source": getattr(self.source, "name", "LSL stream"), "bridge": __version__}
+            try:
+                await ws.send(json.dumps(hello))
+            except websockets.ConnectionClosed:
+                pass                                    # refused straight away: the reason is the next message
             reply = await self._next_message(ws, timeout=20)
             if reply.get("type") == "error":
-                raise BridgeError(reply["message"])
+                raise BridgeError(reply.get("message", "the receiver refused the stream"))
             if reply.get("type") != "ready":
-                raise BridgeError(f"unexpected reply from the website: {reply}")
-            present, missing = reply["present"], reply["missing"]
-            emit("ready", f"Connected. {len(present)} of 32 electrodes found" +
-                 (f"; {len(missing)} will be estimated ({', '.join(missing)})." if missing else "."))
-            emit("info", f"Session time left: {reply['expires_in'] // 60} min. The first {reply['calibration_s']} s "
-                         "calibrate the signal: the participant should sit still and relax.")
+                raise BridgeError(f"unexpected reply from the receiver: {reply}")
+            self.sfreq = output_rate(reply.get("sfreq"), self.source.sfreq)
+            first, *more = describe_ready(reply)
+            self.on_event("ready", first)
+            for line in more:
+                self.on_event("info", line)
             receiver = asyncio.create_task(self._receive(ws))
             try:
                 await self._send_loop(ws, receiver)
@@ -111,19 +151,21 @@ class Streamer:
         try:
             return json.loads(await asyncio.wait_for(ws.recv(), timeout))
         except asyncio.TimeoutError:
-            raise BridgeError("The website didn't answer.") from None
+            raise BridgeError("The receiver didn't answer.") from None
         except Exception as exc:                        # noqa: BLE001
             raise BridgeError(f"The connection closed: {exc}") from None
 
     async def _receive(self, ws) -> None:
         async for raw in ws:
+            if not isinstance(raw, str):
+                continue                                # receivers send only text messages
             msg = json.loads(raw)
             if msg.get("type") == "error":
-                self.error = msg["message"]
+                self.error = msg.get("message", "the receiver reported an error")
                 self.stop_event.set()
                 return
-            if msg.get("type") == "status":
-                self.on_event("status", msg.get("message", ""))
+            if msg.get("type") == "status" and msg.get("message"):
+                self.on_event("status", msg["message"])
 
     async def _send_loop(self, ws, receiver) -> None:
         resampler = framer = None
@@ -137,19 +179,19 @@ class Streamer:
                 if scale is None:
                     scale, how = resolve_scale(self.source.units, self.units, chunk)
                     self.on_event("info", f"Units: {how}; sending microvolts.")
-                    resampler = StreamResampler(self.source.sfreq, chunk.shape[1])
-                    framer = Framer(chunk.shape[1])
-                    if self.source.sfreq != TARGET_SFREQ:
-                        self.on_event("info", f"Resampling {self.source.sfreq:g} Hz to {TARGET_SFREQ} Hz.")
+                    resampler = StreamResampler(self.source.sfreq, chunk.shape[1], dst_sfreq=self.sfreq)
+                    framer = Framer(chunk.shape[1], frame_samples(self.sfreq))
+                    if self.source.sfreq != self.sfreq:
+                        self.on_event("info", f"Resampling {self.source.sfreq:g} Hz to {self.sfreq:g} Hz.")
                 for frame in framer.push(resampler.push(chunk * scale)):
                     await ws.send(frame)
-                    self.seconds_sent += 0.1
+                    self.seconds_sent += framer.size / self.sfreq
             elif not warned and time.monotonic() - last_data > STALL_WARN_S:
                 self.on_event("warn", "No data from the amplifier for a few seconds. Is it still streaming?")
                 warned = True
             if receiver.done() and self.error is None:
                 exc = receiver.exception() if not receiver.cancelled() else None
-                raise BridgeError(f"The website closed the connection{': ' + str(exc) if exc else '.'}")
+                raise BridgeError(f"The receiver closed the connection{': ' + str(exc) if exc else '.'}")
             await asyncio.sleep(POLL_S)
         if self.error:
             raise BridgeError(self.error)

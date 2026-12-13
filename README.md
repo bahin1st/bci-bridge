@@ -3,18 +3,21 @@
 # BCI Bridge
 
 **Live EEG from your amplifier to the web.** BCI Bridge streams EEG from any amplifier that supports the Lab Streaming
-Layer to a web application, in real time, over an encrypted connection.
-
-The first application built on it is the Grasp-and-Lift BCI website, where you can watch a trained model and a
-robot arm react to your participant's brain signals live.
+Layer to a website or application, in real time, over an encrypted connection.
 
 ```
-amplifier software ──LSL──► BCI Bridge (this app, on your computer) ══wss══► website ──► decoder ──► robot arm
+amplifier software ──LSL──► BCI Bridge (this app, on your computer) ══wss══► a website or application
 ```
 
 A browser isn't allowed to read an amplifier, so this small app does it: it reads the amplifier's
-**Lab Streaming Layer (LSL)** stream, converts it to 500 Hz and microvolts, and sends it in 100 ms chunks to the
-one-time session link you get from the website.
+**Lab Streaming Layer (LSL)** stream, converts it to microvolts at the rate the receiver asks for (500 Hz by default),
+and sends it in 100 ms blocks to the one-time session link the receiving website gives you.
+
+- **Researchers:** install the app, paste the link, press Connect ([Use](#use)).
+- **Developers:** receive the data in your own website or application ([Receive the data yourself](#receive-the-data-yourself)).
+
+The first application built on it is the Grasp-and-Lift BCI website, where a trained model and a robot arm react to a
+participant's brain signals live.
 
 ## Install
 
@@ -24,16 +27,17 @@ one-time session link you get from the website.
 
 ## Use
 
-1. On the website, open **Use your own EEG → Stream live** and press **Start a live session**. Copy the link.
+1. On the receiving website, start a session and copy its link (on the Grasp-and-Lift BCI website: **Use your own EEG →
+   Stream live → Start a live session**).
 2. Start your amplifier software with its **LSL output** turned on.
-3. Open the BCI Bridge, choose the EEG stream, paste the link and press **Connect**.
-4. The first 60 s calibrate the signal (the participant sits still), then decoding starts. Watch the arm on the website.
+3. Open BCI Bridge, choose the EEG stream, paste the link and press **Connect**.
+4. The app shows what the website reports (for example how many electrodes it found) while it streams.
 
 Without the window:
 
 ```
 bci-bridge list                                   # show the LSL streams on your network
-bci-bridge connect https://<site>/live/<code>/    # stream the (only) EEG stream
+bci-bridge connect wss://<site>/<path>/<token>     # stream the (only) EEG stream to a session link
 bci-bridge connect <link> --stream "LiveAmp-0123" --units uV
 bci-bridge connect <link> --simulate              # test without hardware (synthetic EEG)
 bci-bridge connect <link> --simulate --file rec.npz   # replay a recording (.npz: eeg, channels, sfreq; or .csv + --rate)
@@ -43,26 +47,35 @@ bci-bridge connect <link> --simulate --file rec.npz   # replay a recording (.npz
 
 - Only the stream you choose, only to the session link you paste, only while you're connected.
 - Channel names, the sampling rate, and the EEG samples. Nothing else from your computer.
-- The website keeps the EEG in memory only while decoding it; nothing is stored. The link expires after 20 minutes.
+- What happens to the EEG then is up to the receiving website: check its privacy information. (The Grasp-and-Lift BCI
+  website keeps it in memory only while decoding it, stores nothing, and its links expire after 20 minutes.)
 
 ## Requirements on the stream
 
 - Channel names in the LSL stream description (standard 10-20 / 10-10 names such as `C3`, `Cz`, `FC1`; old names
   T3/T4/T5/T6 are recognised). If your stream has none, give them with `--channels "Fp1,Fp2,..."`.
-- At least 16 of the model's 32 positions (the website tells you which ones it found).
-- A regular sampling rate of 250 Hz or more (it is resampled to 500 Hz, with an anti-aliasing filter).
+- A regular (nominal) sampling rate. It is resampled to the receiver's rate, with an anti-aliasing filter when needed.
+- The receiving website may have its own requirements (the Grasp-and-Lift BCI website needs at least 16 of its 32
+  positions and 250 Hz or more).
 - Units: read from the stream if declared, otherwise guessed from the signal size; override with `--units`.
 
-## Protocol (for developers)
+## Receive the data yourself
 
-WebSocket `wss://<site>/ws/live/<code>/source/`, version 1:
+Any website or application can receive BCI Bridge streams. It needs a WebSocket endpoint and a way to hand out one-time
+links. The full reference, with message formats, frame layout and decoding code in Python and JavaScript, is in
+**[docs/PROTOCOL.md](docs/PROTOCOL.md)**.
 
-1. Text: `{"type": "hello", "version": 1, "channels": [...], "sfreq": 500, "units": "uV", "source": "..."}`.
-   The server answers `{"type": "ready", "present": [...], "missing": [...], "extra": [...], "calibration_s": 60, ...}`
-   or `{"type": "error", "message": "..."}`.
-2. Binary frames: header `<uint32 seq, uint16 n_samples, uint16 n_channels>` (little endian), then
-   `n_samples × n_channels` float32 microvolts, sample by sample. The bridge sends 50 samples (100 ms) per frame.
-3. The server may send `{"type": "status", ...}` (calibration progress, live) and `{"type": "error", ...}` before closing.
+To try it in two minutes, run the example receiver and stream the simulated amplifier into it:
+
+```
+pip install websockets numpy
+python examples/receiver.py --save eeg.csv          # prints a one-time link: ws://127.0.0.1:8765/bridge/<token>
+bci-bridge connect ws://127.0.0.1:8765/bridge/<token> --simulate
+```
+
+The receiver prints what arrives once per second and writes the EEG to `eeg.csv`. Your own processing goes in its
+`on_eeg()` method, which gets every 100 ms block as a `(samples × channels)` array in microvolts. Ask for another rate
+with `--sfreq 250` or `--sfreq native`.
 
 ## Customising it
 
@@ -74,7 +87,7 @@ git clone https://github.com/<you>/bci-bridge    # your fork
 cd bci-bridge
 python -m venv .venv && .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest                                   # 14 tests: resampling, units, framing, links
+pytest                                   # resampling, units, framing, links, a full stream into the example receiver
 python packaging/build_exe.py            # builds dist/BCI-Bridge.exe (use a clean environment, see the script)
 ```
 

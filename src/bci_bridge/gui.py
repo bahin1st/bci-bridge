@@ -40,7 +40,7 @@ class BridgeWindow:
         frm.pack(fill="both", expand=True)
         frm.columnconfigure(1, weight=1)
 
-        ttk.Label(frm, text="Stream EEG from your amplifier to a live session on the Grasp-and-Lift BCI website.",
+        ttk.Label(frm, text="Stream live EEG from your amplifier to the website or application that receives it.",
                   wraplength=580).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 10))
 
         ttk.Label(frm, text="1. EEG stream (LSL)").grid(row=1, column=0, sticky="w")
@@ -53,7 +53,7 @@ class BridgeWindow:
         ttk.Label(frm, text="2. Session link").grid(row=3, column=0, sticky="w")
         self.link = ttk.Entry(frm)
         self.link.grid(row=3, column=1, columnspan=2, sticky="ew", padx=(6, 0))
-        ttk.Label(frm, text="Copy it from the website: Use your own EEG → Start a live session.",
+        ttk.Label(frm, text="The one-time link the receiving website gives you (wss://... or https://.../live/...).",
                   foreground="#666").grid(row=4, column=1, columnspan=2, sticky="w", padx=6, pady=(2, 8))
 
         ttk.Label(frm, text="Units").grid(row=5, column=0, sticky="w")
