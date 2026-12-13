@@ -6,3 +6,7 @@ dist/
 build-env/
 .venv/
 .pytest_cache/
+
+# MSIX packaging (built locally for the Microsoft Store)
+msix-build/
+*.msix
