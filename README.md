@@ -20,7 +20,7 @@ one-time session link you get from the website.
 
 - **Windows:** download `BCI-Bridge.exe` from the [Releases](../../releases) page and double-click it. No Python needed.
   (Until the app is code-signed, Windows may show "Windows protected your PC": click *More info → Run anyway*.)
-- **Any system with Python 3.9+:** `pip install git+<this repository's URL>`, then run `bci-bridge`.
+- **Any system with Python 3.9+:** `pip install git+https://github.com/bahin1st/bci-bridge`, then run `bci-bridge`.
 
 ## Use
 
@@ -70,7 +70,7 @@ BCI Bridge is free software: fork this repository, change what your lab needs (a
 own server) and run it.
 
 ```
-git clone <your fork>
+git clone https://github.com/<you>/bci-bridge    # your fork
 cd bci-bridge
 python -m venv .venv && .venv\Scripts\activate
 pip install -e ".[dev]"

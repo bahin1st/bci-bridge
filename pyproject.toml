@@ -27,6 +27,10 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest", "pyinstaller"]
 
+[project.urls]
+Homepage = "https://github.com/bahin1st/bci-bridge"
+Issues = "https://github.com/bahin1st/bci-bridge/issues"
+
 [project.scripts]
 bci-bridge = "bci_bridge.cli:main"
 
