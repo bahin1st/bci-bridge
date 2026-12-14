@@ -186,6 +186,21 @@ function decode(buffer, timestamps = false) {   // an ArrayBuffer
   Connect again, with the same link if your session still accepts it.
 - A close code in the 4000-4999 range with an `error` message just before it is the clean way to end a session.
 
+### Amplifier settings that change during a session
+
+The stream description in `hello` holds for the whole connection: every frame has the same channels, in the same
+order, at the agreed rate. BCI Bridge does not adapt to changes in the amplifier mid-session:
+
+- **Channel count or channel names.** An LSL stream keeps its channels for its whole life, so the amplifier software
+  has to start a new stream to change them. The old stream stops, and BCI Bridge warns the researcher after a few
+  seconds that no data arrives. The researcher then disconnects, refreshes the stream list, picks the new stream and
+  connects again; your receiver gets a new `hello` with the new channels.
+- **Gain or scaling.** The factor to microvolts is decided once, when BCI Bridge connects. If the amplifier software
+  reports its data in physical units (microvolts, millivolts or volts), it applies any gain change itself and the
+  values stay correct. If it sends raw values, or the units had to be guessed, a gain change mid-session makes the
+  values wrong from that moment on. Researchers should change amplifier settings before connecting, or reconnect
+  afterwards.
+
 ## 6. What the data looks like
 
 - **Rate:** exactly the rate agreed in `ready`. Faster amplifiers are first low-pass filtered (8th-order Butterworth
