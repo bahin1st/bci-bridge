@@ -50,8 +50,11 @@ def websocket_url(link: str) -> str:
     return f"{scheme}://{parts.netloc}/ws/live/{code}/source/"
 
 
-def resolve_scale(units: list[str], override: str | None, first: np.ndarray | None) -> tuple[float, str]:
-    """Factor to microvolts, and how it was decided (shown to the user)."""
+def declared_scale(units: list[str], override: str | None) -> tuple[float, str] | None:
+    """Factor to microvolts from the user's choice or the stream's declared units, and how it was decided.
+
+    None when neither says, so the units have to be guessed from the signal (see UnitDetector).
+    """
     if override and override != "auto":
         f = unit_scale(override)
         if f is None:
@@ -63,10 +66,46 @@ def resolve_scale(units: list[str], override: str | None, first: np.ndarray | No
         f = unit_scale(unit)
         if f is not None:
             return f, f"declared by the stream ({unit})"
-    if first is not None and len(first):
-        f = guess_scale(first)
-        return f, "guessed from the signal size (" + ("volts" if f == 1e6 else "microvolts") + ")"
-    return 1.0, "assumed microvolts"
+    return None
+
+
+class UnitDetector:
+    """Decides the factor to microvolts before anything is sent.
+
+    Declared units (or the user's choice) decide at once. Otherwise the samples are held back until GUESS_S of
+    real, non-flat signal has arrived and its size shows volts or microvolts, so a flat start (electrodes not
+    settled yet) can't fix a wrong guess for the whole session. After GUESS_TIMEOUT_S without a usable signal,
+    microvolts are assumed. Held-back samples are released once the units are known: nothing is lost.
+    """
+
+    GUESS_S = 1.0
+    GUESS_TIMEOUT_S = 10.0
+
+    def __init__(self, units: list[str], override: str | None, sfreq: float):
+        decided = declared_scale(units, override)
+        self.scale, self.how = decided if decided else (None, "")
+        self.needed = max(1, int(self.GUESS_S * sfreq))
+        self.held: list[np.ndarray] = []
+        self.started: float | None = None
+
+    def push(self, chunk: np.ndarray) -> np.ndarray | None:
+        """The samples to send now (held-back ones first), or None while the units are still unknown."""
+        if self.scale is not None and not self.held:
+            return chunk
+        self.started = self.started or time.monotonic()
+        self.held.append(chunk)
+        held = np.vstack(self.held)
+        if self.scale is None and len(held) >= self.needed:
+            f = guess_scale(held[-self.needed:])
+            if f is not None:
+                self.scale = f
+                self.how = "guessed from the signal size (" + ("volts" if f == 1e6 else "microvolts") + ")"
+        if self.scale is None and time.monotonic() - self.started > self.GUESS_TIMEOUT_S:
+            self.scale, self.how = 1.0, "not declared and no clear signal yet, so microvolts are assumed"
+        if self.scale is None:
+            return None
+        self.held = []
+        return held
 
 
 def output_rate(requested, source_sfreq: float) -> float:
@@ -168,24 +207,28 @@ class Streamer:
                 self.on_event("status", msg["message"])
 
     async def _send_loop(self, ws, receiver) -> None:
+        units = UnitDetector(self.source.units, self.units, self.source.sfreq)
+        if units.scale is None:
+            self.on_event("info", "The stream doesn't declare its units: waiting for about 1 s of signal to tell "
+                                  "volts from microvolts.")
         resampler = framer = None
-        scale = None
         last_data = time.monotonic()
         warned = False
         while not self.stop_event.is_set():
             chunk = await asyncio.to_thread(self.source.read)
             if len(chunk):
                 last_data, warned = time.monotonic(), False
-                if scale is None:
-                    scale, how = resolve_scale(self.source.units, self.units, chunk)
-                    self.on_event("info", f"Units: {how}; sending microvolts.")
-                    resampler = StreamResampler(self.source.sfreq, chunk.shape[1], dst_sfreq=self.sfreq)
-                    framer = Framer(chunk.shape[1], frame_samples(self.sfreq))
-                    if self.source.sfreq != self.sfreq:
-                        self.on_event("info", f"Resampling {self.source.sfreq:g} Hz to {self.sfreq:g} Hz.")
-                for frame in framer.push(resampler.push(chunk * scale)):
-                    await ws.send(frame)
-                    self.seconds_sent += framer.size / self.sfreq
+                ready = units.push(chunk)
+                if ready is not None:
+                    if framer is None:
+                        self.on_event("info", f"Units: {units.how}; sending microvolts.")
+                        resampler = StreamResampler(self.source.sfreq, ready.shape[1], dst_sfreq=self.sfreq)
+                        framer = Framer(ready.shape[1], frame_samples(self.sfreq))
+                        if self.source.sfreq != self.sfreq:
+                            self.on_event("info", f"Resampling {self.source.sfreq:g} Hz to {self.sfreq:g} Hz.")
+                    for frame in framer.push(resampler.push(ready * units.scale)):
+                        await ws.send(frame)
+                        self.seconds_sent += framer.size / self.sfreq
             elif not warned and time.monotonic() - last_data > STALL_WARN_S:
                 self.on_event("warn", "No data from the amplifier for a few seconds. Is it still streaming?")
                 warned = True

@@ -107,3 +107,35 @@ def test_unknown_link_is_refused():
 
     with pytest.raises(BridgeError, match="unknown"):
         asyncio.run(scenario())
+
+
+class FlatThenVoltsSource(FakeSource):
+    """Issue #4: undeclared units, electrodes not settled for the first 1.2 s, then EEG in volts."""
+    units = [""] * 4
+
+    def read(self):
+        due = int((time.monotonic() - self.start) * self.sfreq)
+        idx = np.arange(self.sent, due)
+        self.sent = due
+        rng = np.random.default_rng(int(due))
+        return np.where(idx[:, None] < 1200, 0.0, 20e-6 + rng.normal(0, 5e-6, (len(idx), 4)))
+
+
+def test_flat_start_with_undeclared_units_end_to_end():
+    receiver = CollectingReceiver(host=HOST)
+
+    async def scenario():
+        async with serve(receiver.handle, HOST, 0) as server:
+            receiver.port = server.sockets[0].getsockname()[1]
+            streamer = Streamer(receiver.new_link(), FlatThenVoltsSource())
+            task = asyncio.create_task(streamer.run())
+            end = time.monotonic() + 15
+            while len(receiver.blocks) < 30 and time.monotonic() < end:
+                await asyncio.sleep(0.05)
+            streamer.stop()
+            await task
+
+    asyncio.run(scenario())
+    assert len(receiver.blocks) >= 30
+    last = receiver.blocks[-1][0]
+    assert 10 < last.mean() < 30                                         # ~20 microvolts, not 0.00002
