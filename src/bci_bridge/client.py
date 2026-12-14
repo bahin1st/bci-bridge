@@ -12,9 +12,10 @@ from urllib.parse import urlsplit
 import numpy as np
 
 from . import __version__
-from .dsp import TARGET_SFREQ, Framer, StreamResampler, frame_samples, guess_scale, unit_scale
+from .dsp import TARGET_SFREQ, Framer, SampleClock, StreamResampler, frame_samples, guess_scale, unit_scale
 
 PROTOCOL_VERSION = 1
+FEATURES = ["timestamps"]        # optional extras a receiver can ask for in its 'ready' (docs/PROTOCOL.md)
 POLL_S = 0.02                    # how often the source is read
 STALL_WARN_S = 3.0               # warn if the amplifier sends nothing for this long
 MAX_SFREQ = 10_000
@@ -133,6 +134,12 @@ def describe_ready(reply: dict) -> list[str]:
     return lines
 
 
+def read_source(source) -> tuple[np.ndarray, np.ndarray | None]:
+    """A source's read() returns samples, or (samples, LSL timestamps) when it has them."""
+    result = source.read()
+    return result if isinstance(result, tuple) else (result, None)
+
+
 class Streamer:
     """Connects a source (an object with .channels, .units, .sfreq and .read()) to a session link."""
 
@@ -148,6 +155,7 @@ class Streamer:
         self.stop_event = asyncio.Event()
         self.seconds_sent = 0.0
         self.sfreq = float(TARGET_SFREQ)       # the rate actually sent, set by the receiver's 'ready'
+        self.timestamps = False                # whether frames carry LSL times, set by the receiver's 'ready'
         self.error: str | None = None          # set when the receiver reports a problem
 
     def stop(self) -> None:
@@ -165,7 +173,8 @@ class Streamer:
         async with ws:
             hello = {"type": "hello", "version": PROTOCOL_VERSION, "channels": self.names, "sfreq": TARGET_SFREQ,
                      "source_sfreq": self.source.sfreq, "units": "uV",
-                     "source": getattr(self.source, "name", "LSL stream"), "bridge": __version__}
+                     "source": getattr(self.source, "name", "LSL stream"), "bridge": __version__,
+                     "features": FEATURES}
             try:
                 await ws.send(json.dumps(hello))
             except websockets.ConnectionClosed:
@@ -176,10 +185,13 @@ class Streamer:
             if reply.get("type") != "ready":
                 raise BridgeError(f"unexpected reply from the receiver: {reply}")
             self.sfreq = output_rate(reply.get("sfreq"), self.source.sfreq)
+            self.timestamps = reply.get("timestamps") is True
             first, *more = describe_ready(reply)
             self.on_event("ready", first)
             for line in more:
                 self.on_event("info", line)
+            if self.timestamps:
+                self.on_event("info", "Sending the LSL time of every block.")
             receiver = asyncio.create_task(self._receive(ws))
             try:
                 await self._send_loop(ws, receiver)
@@ -211,24 +223,33 @@ class Streamer:
         if units.scale is None:
             self.on_event("info", "The stream doesn't declare its units: waiting for about 1 s of signal to tell "
                                   "volts from microvolts.")
+        clock = SampleClock(self.source.sfreq)
+        step = self.source.sfreq / self.sfreq          # source samples per sent sample
         resampler = framer = None
         last_data = time.monotonic()
-        warned = False
+        warned = no_times_warned = False
         while not self.stop_event.is_set():
-            chunk = await asyncio.to_thread(self.source.read)
+            chunk, times = await asyncio.to_thread(read_source, self.source)
             if len(chunk):
                 last_data, warned = time.monotonic(), False
+                if times is not None:
+                    clock.add(times)
+                elif self.timestamps and not no_times_warned:
+                    self.on_event("warn", "This stream has no timestamps; the time in each block is sent as NaN (not available).")
+                    no_times_warned = True
                 ready = units.push(chunk)
                 if ready is not None:
                     if framer is None:
                         self.on_event("info", f"Units: {units.how}; sending microvolts.")
                         resampler = StreamResampler(self.source.sfreq, ready.shape[1], dst_sfreq=self.sfreq)
-                        framer = Framer(ready.shape[1], frame_samples(self.sfreq))
+                        time_of = (lambda k: clock.at(k * step)) if self.timestamps else None
+                        framer = Framer(ready.shape[1], frame_samples(self.sfreq), time_of=time_of)
                         if self.source.sfreq != self.sfreq:
                             self.on_event("info", f"Resampling {self.source.sfreq:g} Hz to {self.sfreq:g} Hz.")
                     for frame in framer.push(resampler.push(ready * units.scale)):
                         await ws.send(frame)
                         self.seconds_sent += framer.size / self.sfreq
+                    clock.forget_before(framer.framed * step)
             elif not warned and time.monotonic() - last_data > STALL_WARN_S:
                 self.on_event("warn", "No data from the amplifier for a few seconds. Is it still streaming?")
                 warned = True

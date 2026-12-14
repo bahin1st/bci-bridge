@@ -41,9 +41,11 @@ class CollectingReceiver(receiver_module.Receiver):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.blocks = []
+        self.times = []
 
-    def on_eeg(self, eeg, channels, sfreq, seq):
+    def on_eeg(self, eeg, channels, sfreq, seq, t=None):
         self.blocks.append((eeg.copy(), channels, sfreq, seq))
+        self.times.append(t)
 
 
 HOST = "127.0.0.1"                      # not "localhost": Windows may try IPv6 first and connect late
@@ -139,3 +141,46 @@ def test_flat_start_with_undeclared_units_end_to_end():
     assert len(receiver.blocks) >= 30
     last = receiver.blocks[-1][0]
     assert 10 < last.mean() < 30                                         # ~20 microvolts, not 0.00002
+
+
+class TimedSource(FakeSource):
+    """Like FakeSource, but with LSL timestamps, as BCI Bridge's LSL source delivers them."""
+    T0 = 5000.0
+
+    def read(self):
+        due = int((time.monotonic() - self.start) * self.sfreq)
+        idx = np.arange(self.sent, due)
+        self.sent = due
+        return np.full((len(idx), 4), 20.0), self.T0 + idx / self.sfreq
+
+
+async def stream_source(receiver, source, blocks=10):
+    async with serve(receiver.handle, HOST, 0) as server:
+        receiver.port = server.sockets[0].getsockname()[1]
+        streamer = Streamer(receiver.new_link(), source)
+        task = asyncio.create_task(streamer.run())
+        end = time.monotonic() + 10
+        while len(receiver.blocks) < blocks and time.monotonic() < end and not task.done():
+            await asyncio.sleep(0.05)
+        streamer.stop()
+        await task
+
+
+def test_timestamps_when_asked():
+    receiver = CollectingReceiver(host=HOST, timestamps=True)
+    asyncio.run(stream_source(receiver, TimedSource()))
+    assert len(receiver.blocks) >= 10
+    assert receiver.times == pytest.approx(TimedSource.T0 + 0.1 * np.arange(len(receiver.times)))   # exact times
+    assert receiver.blocks[0][0].shape == (50, 4) and np.allclose(receiver.blocks[0][0], 20.0)
+
+
+def test_no_timestamps_unless_asked():
+    receiver = CollectingReceiver(host=HOST)                           # an older receiver: old frame format
+    asyncio.run(stream_source(receiver, TimedSource()))
+    assert len(receiver.blocks) >= 10 and set(receiver.times) == {None}
+
+
+def test_source_without_timestamps():
+    receiver = CollectingReceiver(host=HOST, timestamps=True)
+    asyncio.run(stream_source(receiver, FakeSource()))
+    assert len(receiver.blocks) >= 10 and all(np.isnan(t) for t in receiver.times)

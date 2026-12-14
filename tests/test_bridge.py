@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from bci_bridge.client import BridgeError, UnitDetector, declared_scale, websocket_url
-from bci_bridge.dsp import FRAME_SAMPLES, HEADER, Framer, StreamResampler, guess_scale, unit_scale
+from bci_bridge.dsp import FRAME_SAMPLES, HEADER, HEADER_T, Framer, SampleClock, StreamResampler, guess_scale, unit_scale
 
 
 @pytest.mark.parametrize("link,expected", [
@@ -97,3 +97,26 @@ def test_framer():
     seq, n, k = HEADER.unpack_from(frames[2])
     assert (seq, n, k) == (2, FRAME_SAMPLES, 4)
     assert len(frames[0]) == HEADER.size + 4 * FRAME_SAMPLES * 4
+
+
+def test_sample_clock():
+    clock = SampleClock(1000.0)
+    clock.add(100.0 + np.arange(10) / 1000)
+    assert clock.at(0) == 100.0
+    assert clock.at(2.5) == pytest.approx(100.0025)                    # between two samples
+    assert clock.at(12) == pytest.approx(100.012)                      # past the newest sample
+    clock.forget_before(6)
+    assert clock.first == 5 and clock.at(6) == pytest.approx(100.006)  # what is still needed stays
+
+
+def test_framer_with_times_after_resampling():
+    """1000 Hz in, 500 Hz out: frame j starts at source sample 100*j, i.e. 0.1 s after frame j-1."""
+    clock = SampleClock(1000.0)
+    clock.add(50.0 + np.arange(5000) / 1000)
+    resampler = StreamResampler(1000.0, 2)
+    framer = Framer(2, 50, time_of=lambda k: clock.at(k * 2.0))
+    frames = framer.push(resampler.push(np.zeros((5000, 2))))
+    assert len(frames[0]) == HEADER_T.size + 4 * 50 * 2
+    times = [HEADER_T.unpack_from(f)[3] for f in frames]
+    assert times == pytest.approx(50.0 + 0.1 * np.arange(len(frames)))
+    assert len(Framer(2).push(np.zeros((50, 2)))[0]) == HEADER.size + 4 * 50 * 2   # without times: unchanged

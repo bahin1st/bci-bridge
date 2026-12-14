@@ -75,7 +75,8 @@ bci-bridge connect ws://127.0.0.1:8765/bridge/<token> --simulate
 
 The receiver prints what arrives once per second and writes the EEG to `eeg.csv`. Your own processing goes in its
 `on_eeg()` method, which gets every 100 ms block as a `(samples × channels)` array in microvolts. Ask for another rate
-with `--sfreq 250` or `--sfreq native`.
+with `--sfreq 250` or `--sfreq native`, and add `--timestamps` to receive the exact LSL time of every sample
+(for aligning the EEG with events).
 
 ## Customising it
 

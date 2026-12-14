@@ -57,7 +57,8 @@ All control messages are JSON **text** messages with a `type` field. EEG is sent
 
 ```json
 {"type": "hello", "version": 1, "channels": ["Fp1", "Fp2", "C3", "Cz", "C4"], "sfreq": 500,
- "source_sfreq": 1000, "units": "uV", "source": "LiveAmp-01234", "bridge": "1.1.0"}
+ "source_sfreq": 1000, "units": "uV", "source": "LiveAmp-01234", "bridge": "1.2.0",
+ "features": ["timestamps"]}
 ```
 
 | Field | Meaning |
@@ -69,6 +70,7 @@ All control messages are JSON **text** messages with a `type` field. EEG is sent
 | `units` | always `"uV"`: BCI Bridge converts to microvolts |
 | `source` | the name of the amplifier's LSL stream |
 | `bridge` | the BCI Bridge version |
+| `features` | optional extras this BCI Bridge can send if you ask for them in `ready` (since 1.2: `"timestamps"`). Missing in older versions. |
 
 ### `ready` (receiver → BCI Bridge): accept the stream
 
@@ -83,6 +85,7 @@ Optional fields:
 | Field | Meaning |
 |---|---|
 | `sfreq` | the rate you want: a number (e.g. `250`), or `"native"` for the amplifier's own rate. Default 500. |
+| `timestamps` | `true` to receive the LSL time of every frame (section 4). Only ask if `hello.features` contains `"timestamps"`. |
 | `message` | a sentence shown to the researcher, e.g. `"Connected: 32 channels."` |
 | `present`, `missing` | lists of channel names you will use / estimate; shown as "N electrodes found" |
 | `expires_in` | seconds left in the session; shown to the researcher |
@@ -116,33 +119,45 @@ After `ready`, BCI Bridge sends one binary message about every 100 ms:
 | 6-7 | uint16, little endian | `k`: channels (same as `channels` in `hello`) |
 | 8- | float32, little endian | `n × k` values in microvolts, sample by sample: sample 0 of every channel, then sample 1, ... |
 
+**With timestamps** (only if your `ready` asked for them), the header is 16 bytes and the values start at byte 16:
+
+| Bytes | Type | Content |
+|---|---|---|
+| 0-7 | | as above: sequence number, `n`, `k` |
+| 8-15 | float64, little endian | LSL time of the frame's first sample, in seconds (section 6). `NaN` if the stream has no timestamps. |
+| 16- | float32, little endian | the `n × k` values, as above |
+
 Decoding in Python:
 
 ```python
 import struct
 import numpy as np
 
-HEADER = struct.Struct("<IHH")
+HEADER = struct.Struct("<IHH")          # without timestamps
+HEADER_T = struct.Struct("<IHHd")       # with timestamps
 
-def decode(frame: bytes):
-    seq, n, k = HEADER.unpack_from(frame)
-    eeg = np.frombuffer(frame, dtype="<f4", offset=HEADER.size).reshape(n, k)   # (samples, channels), microvolts
-    return seq, eeg
+def decode(frame: bytes, timestamps: bool = False):
+    header = HEADER_T if timestamps else HEADER
+    seq, n, k, *t = header.unpack_from(frame)
+    eeg = np.frombuffer(frame, dtype="<f4", offset=header.size).reshape(n, k)   # (samples, channels), microvolts
+    return seq, eeg, (t[0] if t else None)    # sample i was recorded at t + i / sfreq
 ```
 
 Decoding in JavaScript (browser or Node.js):
 
 ```js
-function decode(buffer) {                       // an ArrayBuffer
+function decode(buffer, timestamps = false) {   // an ArrayBuffer
   const view = new DataView(buffer);
   const seq = view.getUint32(0, true), n = view.getUint16(4, true), k = view.getUint16(6, true);
+  const time = timestamps ? view.getFloat64(8, true) : null;
+  const start = timestamps ? 16 : 8;
   const samples = [];
   for (let i = 0; i < n; i++) {
     const row = new Array(k);
-    for (let c = 0; c < k; c++) row[c] = view.getFloat32(8 + 4 * (i * k + c), true);
+    for (let c = 0; c < k; c++) row[c] = view.getFloat32(start + 4 * (i * k + c), true);
     samples.push(row);                          // one row per sample, one value per channel (microvolts)
   }
-  return { seq, samples };
+  return { seq, time, samples };
 }
 ```
 
@@ -162,7 +177,13 @@ function decode(buffer) {                       // an ArrayBuffer
   the data back until about 1 s of real (non-flat) signal shows whether it is in volts or microvolts, then sends
   everything; the first frames can therefore arrive about a second late. The researcher can also set the units.
 - **Channels:** the LSL stream's channel labels, in the stream's order. Nothing is re-referenced or filtered otherwise.
-- **Timing:** frames are sent as data arrives, about 10 per second. Network delay comes on top (typically 20-150 ms).
+- **Timing:** frames are sent as data arrives, about 10 per second. Network delay comes on top (typically 20-150 ms),
+  so the arrival time of a frame is only approximate. For exact timing, ask for timestamps.
+- **Timestamps** (optional): the time each sample was recorded, in seconds on the LSL clock of the computer running
+  BCI Bridge. If the amplifier runs on another computer, LSL translates its times onto this clock. The numbers
+  count from an arbitrary starting point (often the computer's start-up), so use differences between them, for
+  example to align the EEG with events from other LSL streams on the same clock. Sample `i` of a frame was recorded
+  at `time + i / sfreq`. When BCI Bridge resamples, each time is that of the original moment the sample stands for.
 - **Bandwidth:** about 4 bytes × channels × rate, e.g. 64 kB/s for 32 channels at 500 Hz.
 
 ## 7. Adding it to your website
@@ -191,6 +212,7 @@ function decode(buffer) {                       // an ArrayBuffer
 |---|---|---|
 | 1 | 1.0 | first version |
 | 1 | 1.1 | optional `sfreq` and `message` in `ready`; any `ws://`/`wss://` link |
+| 1 | 1.2 | `features` in `hello`; optional `timestamps` in `ready` (16-byte frame header) |
 
 New optional fields can appear in later versions; ignore fields you don't know. Incompatible changes increase the
 protocol version, which you check in `hello`.
