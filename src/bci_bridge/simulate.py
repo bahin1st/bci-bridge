@@ -4,6 +4,8 @@ Without a file it plays synthetic EEG (background noise with an alpha rhythm) on
 positions: enough to test the connection, though the model will not see real movements in it.
 With a recording (.npz with 'eeg', 'channels', 'sfreq'; or .csv with channel names in the header and
 --rate) it replays real EEG in a loop.
+
+It also publishes a marker stream that sends "stimulus" every 2 s, to try forwarding event markers.
 """
 
 from __future__ import annotations
@@ -17,6 +19,8 @@ import numpy as np
 STANDARD_32 = ["Fp1", "Fp2", "F7", "F3", "Fz", "F4", "F8", "FC5", "FC1", "FC2", "FC6", "T7", "C3", "Cz", "C4", "T8",
                "TP9", "CP5", "CP1", "CP2", "CP6", "TP10", "P7", "P3", "Pz", "P4", "P8", "PO9", "O1", "Oz", "O2", "PO10"]
 STREAM_NAME = "BCI Bridge simulated amplifier"
+MARKER_STREAM_NAME = "BCI Bridge simulated markers"
+MARKER_EVERY_S = 2.0                    # the simulated marker stream sends "stimulus" this often
 
 
 def synthetic(seconds: float = 120, sfreq: float = 500, seed: int = 0) -> np.ndarray:
@@ -64,6 +68,10 @@ class SimulatedAmplifier:
             ch.append_child_value("type", "EEG")
         info.desc().append_child("acquisition").append_child_value("manufacturer", "BCI Bridge (simulated)")
         self.outlet = pylsl.StreamOutlet(info, chunk_size=int(sfreq // 50) or 1, max_buffered=60)
+        markers = pylsl.StreamInfo(MARKER_STREAM_NAME, "Markers", 1, pylsl.IRREGULAR_RATE, pylsl.cf_string,
+                                   f"bci-bridge-sim-markers-{name}")
+        self.marker_outlet = pylsl.StreamOutlet(markers)
+        self._local_clock = pylsl.local_clock
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -81,10 +89,15 @@ class SimulatedAmplifier:
         start = time.perf_counter()
         sent = 0
         n = len(self.eeg)
+        next_marker = start + MARKER_EVERY_S
         while not self._stop.is_set():
-            due = int((time.perf_counter() - start) * self.sfreq)
+            now = time.perf_counter()
+            due = int((now - start) * self.sfreq)
             if due > sent:
                 idx = np.arange(sent, due) % n
                 self.outlet.push_chunk(self.eeg[idx])
                 sent = due
+            if now >= next_marker:
+                self.marker_outlet.push_sample(["stimulus"], self._local_clock())
+                next_marker += MARKER_EVERY_S
             time.sleep(0.01)
