@@ -158,8 +158,9 @@ function decode(buffer) {                       // an ArrayBuffer
 - **Rate:** exactly the rate agreed in `ready`. Faster amplifiers are first low-pass filtered (8th-order Butterworth
   at 0.4 × the target rate) so nothing aliases, then interpolated; all processing is causal, so no delay is added beyond
   the filter's own.
-- **Units:** microvolts. BCI Bridge reads the units from the LSL stream, or guesses volts vs. microvolts from the signal
-  size; the researcher can override it.
+- **Units:** microvolts. BCI Bridge reads the units from the LSL stream. If the stream doesn't declare them, it holds
+  the data back until about 1 s of real (non-flat) signal shows whether it is in volts or microvolts, then sends
+  everything; the first frames can therefore arrive about a second late. The researcher can also set the units.
 - **Channels:** the LSL stream's channel labels, in the stream's order. Nothing is re-referenced or filtered otherwise.
 - **Timing:** frames are sent as data arrives, about 10 per second. Network delay comes on top (typically 20-150 ms).
 - **Bandwidth:** about 4 bytes × channels × rate, e.g. 64 kB/s for 32 channels at 500 Hz.

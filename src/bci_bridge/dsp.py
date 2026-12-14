@@ -25,22 +25,29 @@ def unit_scale(unit: str | None) -> float | None:
     return _UNITS.get(unit.strip().lower())
 
 
-def guess_scale(sample: np.ndarray) -> float:
-    """For streams that don't declare units: EEG in volts has values around 1e-5, in microvolts around 1-1000."""
+FLAT = 1e-9                           # a spread below this is no signal at all (electrodes not settled yet)
+
+
+def guess_scale(sample: np.ndarray) -> float | None:
+    """For streams that don't declare units: EEG in volts has values around 1e-5, in microvolts around 1-1000.
+
+    Returns None while the signal is flat, because then the size says nothing about the units.
+    """
     spread = float(np.median(np.abs(sample - np.median(sample, axis=0))))
-    if spread == 0:
-        return 1.0
+    if spread < FLAT:
+        return None
     if spread < 1e-3:
         return 1e6        # volts
     return 1.0
 
 
 class StreamResampler:
-    """Causal, chunk-by-chunk resampling to 500 Hz (results don't depend on how the input is chunked).
+    """Causal, chunk-by-chunk resampling to the target rate, 500 Hz by default (results don't depend on how the
+    input is chunked).
 
-    Faster streams are first low-pass filtered (8th-order Butterworth at 200 Hz) so nothing aliases;
-    then samples are linearly interpolated onto the 2 ms grid. The decoder only uses frequencies below
-    30 Hz, where linear interpolation is accurate.
+    Streams faster than the target rate are first low-pass filtered (8th-order Butterworth at 0.4 x the target
+    rate, e.g. 200 Hz for 500 Hz) so nothing aliases; then samples are linearly interpolated onto the target
+    grid. Linear interpolation is accurate for the EEG bands, which lie far below these cut-offs.
     """
 
     def __init__(self, src_sfreq: float, n_channels: int, dst_sfreq: float = TARGET_SFREQ):

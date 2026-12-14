@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from bci_bridge.client import BridgeError, resolve_scale, websocket_url
+from bci_bridge.client import BridgeError, UnitDetector, declared_scale, websocket_url
 from bci_bridge.dsp import FRAME_SAMPLES, HEADER, Framer, StreamResampler, guess_scale, unit_scale
 
 
@@ -29,8 +29,35 @@ def test_units():
     rng = np.random.default_rng(0)
     assert guess_scale(rng.normal(0, 20e-6, (500, 4))) == 1e6          # volts
     assert guess_scale(rng.normal(0, 20, (500, 4))) == 1.0             # microvolts
-    assert resolve_scale(["volts"] * 3, "auto", None)[0] == 1e6
-    assert resolve_scale(["volts"] * 3, "uV", None)[0] == 1.0
+    assert guess_scale(np.zeros((500, 4))) is None                      # flat: can't tell yet
+    assert declared_scale(["volts"] * 3, "auto")[0] == 1e6
+    assert declared_scale(["volts"] * 3, "uV")[0] == 1.0                # the user's choice wins
+    assert declared_scale([""] * 3, "auto") is None                     # has to be guessed
+
+
+def test_units_declared_send_at_once():
+    detector = UnitDetector(["microvolts"] * 4, "auto", sfreq=500)
+    chunk = np.ones((10, 4))
+    assert detector.push(chunk) is chunk and detector.scale == 1.0
+
+
+def test_flat_start_does_not_fix_the_guess():
+    """Issue #4: a flat first second must not decide the units; samples are held back, then all released."""
+    detector = UnitDetector([""] * 4, "auto", sfreq=500)
+    rng = np.random.default_rng(1)
+    flat, volts = np.zeros((600, 4)), rng.normal(0, 20e-6, (600, 4))
+    assert detector.push(flat) is None                                  # more than 1 s, but flat: keep waiting
+    assert detector.push(volts[:100]) is None                           # still mostly flat
+    released = detector.push(volts[100:])
+    assert detector.scale == 1e6                                        # volts, despite the flat start
+    assert len(released) == 1200                                        # nothing was lost
+    assert detector.push(volts[:10]) is not None                        # afterwards chunks pass straight through
+
+
+def test_no_signal_falls_back_to_microvolts(monkeypatch):
+    monkeypatch.setattr(UnitDetector, "GUESS_TIMEOUT_S", -1.0)   # already timed out
+    detector = UnitDetector([""] * 4, "auto", sfreq=500)
+    assert len(detector.push(np.zeros((50, 4)))) == 50 and detector.scale == 1.0
 
 
 @pytest.mark.parametrize("src", [250.0, 500.0, 512.0, 1000.0, 2048.0])
