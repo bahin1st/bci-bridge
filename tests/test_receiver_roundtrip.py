@@ -168,6 +168,7 @@ async def stream_source(receiver, source, blocks=10, markers=None):
             await asyncio.sleep(0.05)
         streamer.stop()
         await task
+    return streamer
 
 
 def test_timestamps_when_asked():
@@ -204,8 +205,9 @@ class FakeMarkers:
 
 def test_markers_when_asked():
     receiver = CollectingReceiver(host=HOST, timestamps=True, markers=True)
-    asyncio.run(stream_source(receiver, TimedSource(), markers=FakeMarkers()))
+    streamer = asyncio.run(stream_source(receiver, TimedSource(), markers=FakeMarkers()))
     assert receiver.got_markers == [("stimulus", 5000.25), (["response", "left"], 5000.75)]   # values and exact times
+    assert streamer.markers_sent == 2                                                     # the live count in the app
     assert len(receiver.blocks) >= 10                                                     # EEG still flows
 
 

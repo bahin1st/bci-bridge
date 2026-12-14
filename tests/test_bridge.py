@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from bci_bridge.client import BridgeError, UnitDetector, declared_scale, websocket_url
+from bci_bridge.client import BridgeError, UnitDetector, declared_scale, is_unencrypted, websocket_url
 from bci_bridge.sources import StreamDescription, find_marker_stream, find_stream
 from bci_bridge.dsp import FRAME_SAMPLES, HEADER, HEADER_T, Framer, SampleClock, StreamResampler, guess_scale, unit_scale
 
@@ -137,3 +137,14 @@ def test_finding_marker_streams():
         find_marker_stream([eeg, stim, resp], None)
     with pytest.raises(LookupError, match="No marker stream"):
         find_marker_stream([eeg], None)
+
+
+@pytest.mark.parametrize("url,warn", [
+    ("wss://lab.example.edu/bridge/abc", False),          # encrypted
+    ("ws://lab.example.edu/bridge/abc", True),            # unencrypted, to another computer
+    ("ws://192.168.1.20:8765/bridge/abc", True),
+    ("ws://127.0.0.1:8765/bridge/abc", False),            # this computer: never leaves it
+    ("ws://localhost:8765/bridge/abc", False),
+])
+def test_unencrypted_links_are_flagged(url, warn):
+    assert is_unencrypted(url) is warn

@@ -33,6 +33,9 @@ participant's brain signals live.
 3. Open BCI Bridge, choose the EEG stream, paste the link and press **Connect**.
 4. The app shows what the website reports (for example how many electrodes it found) while it streams.
 
+The **Help** tab in the app repeats these steps and explains common problems; the **About** tab has the
+version, links to the docs and the source code, and how to cite BCI Bridge.
+
 Without the window:
 
 ```

@@ -5,8 +5,8 @@ type: software
 authors:
   - family-names: "Bahin"
     given-names: "Nesar Ahmad"
-version: "1.1.0"
-date-released: "2026-12-13"
+version: "1.2.0"
+date-released: "2026-12-14"
 license: GPL-3.0-or-later
 keywords:
   - EEG

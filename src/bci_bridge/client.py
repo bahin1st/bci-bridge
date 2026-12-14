@@ -51,6 +51,15 @@ def websocket_url(link: str) -> str:
     return f"{scheme}://{parts.netloc}/ws/live/{code}/source/"
 
 
+def is_unencrypted(url: str) -> bool:
+    """True for a ws:// link to another computer: the EEG would travel without encryption.
+
+    wss:// is encrypted (TLS, with the server's certificate checked). ws:// to this computer never leaves it.
+    """
+    parts = urlsplit(url)
+    return parts.scheme == "ws" and parts.hostname not in ("localhost", "127.0.0.1", "::1")
+
+
 def declared_scale(units: list[str], override: str | None) -> tuple[float, str] | None:
     """Factor to microvolts from the user's choice or the stream's declared units, and how it was decided.
 
@@ -162,6 +171,7 @@ class Streamer:
         self.timestamps = False                # whether frames carry LSL times, set by the receiver's 'ready'
         self.marker_source = markers
         self.send_markers = False              # whether markers are forwarded, set by the receiver's 'ready'
+        self.markers_sent = 0
         self.error: str | None = None          # set when the receiver reports a problem
 
     def stop(self) -> None:
@@ -170,6 +180,9 @@ class Streamer:
     async def run(self) -> None:
         import websockets
         host = urlsplit(self.url).netloc
+        if is_unencrypted(self.url):
+            self.on_event("warn", "This link is not encrypted (ws://), so the EEG travels unprotected. "
+                                  "Only use such links on your own computer or lab network.")
         self.on_event("info", f"Connecting to {host} ...")
         try:
             ws = await websockets.connect(self.url, max_size=2**20, ping_interval=20, ping_timeout=20,
@@ -268,6 +281,7 @@ class Streamer:
                 for value, at in await asyncio.to_thread(self.marker_source.read):
                     if self.send_markers:
                         await ws.send(json.dumps({"type": "marker", "value": value, "time": at}))
+                        self.markers_sent += 1
             if receiver.done() and self.error is None:
                 exc = receiver.exception() if not receiver.cancelled() else None
                 raise BridgeError(f"The receiver closed the connection{': ' + str(exc) if exc else '.'}")

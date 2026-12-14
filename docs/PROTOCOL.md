@@ -235,7 +235,8 @@ order, at the agreed rate. BCI Bridge does not adapt to changes in the amplifier
 
 ## 8. Security checklist
 
-- Serve the endpoint over TLS and hand out `wss://` links only.
+- Serve the endpoint over TLS and hand out `wss://` links only. BCI Bridge checks the server's certificate, and
+  warns the researcher when a `ws://` link points to another computer, since that EEG would travel unencrypted.
 - Tokens of at least 128 random bits; valid for a limited time; accept one BCI Bridge connection per token.
 - Refuse unknown or expired tokens with an `error` message before reading any EEG.
 - Check every frame's size against its header (`8 + 4 × n × k` bytes) and limit `n` and `k`.
