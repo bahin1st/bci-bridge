@@ -14,7 +14,7 @@ from tkinter.scrolledtext import ScrolledText
 from . import __version__
 from .client import BridgeError, Streamer
 from .simulate import STANDARD_32, SimulatedAmplifier, synthetic
-from .sources import LSLSource, list_streams
+from .sources import LSLMarkerSource, LSLSource, is_marker_stream, list_streams
 
 UNITS = {"Automatic": "auto", "Microvolts (µV)": "uV", "Millivolts (mV)": "mV", "Volts (V)": "V"}
 
@@ -24,6 +24,7 @@ class BridgeWindow:
         self.root = root
         self.events: queue.Queue = queue.Queue()
         self.streams = []
+        self.marker_streams = []
         self.streamer: Streamer | None = None
         self.loop: asyncio.AbstractEventLoop | None = None
         self.sim: SimulatedAmplifier | None = None
@@ -56,19 +57,24 @@ class BridgeWindow:
         ttk.Label(frm, text="The one-time link the receiving website gives you (wss://... or https://.../live/...).",
                   foreground="#666").grid(row=4, column=1, columnspan=2, sticky="w", padx=6, pady=(2, 8))
 
-        ttk.Label(frm, text="Units").grid(row=5, column=0, sticky="w")
+        ttk.Label(frm, text="Markers (optional)").grid(row=5, column=0, sticky="w")
+        self.marker_box = ttk.Combobox(frm, state="readonly", values=["None"])
+        self.marker_box.current(0)
+        self.marker_box.grid(row=5, column=1, sticky="ew", padx=6)
+
+        ttk.Label(frm, text="Units").grid(row=6, column=0, sticky="w", pady=(6, 0))
         self.units = ttk.Combobox(frm, state="readonly", values=list(UNITS), width=18)
         self.units.current(0)
-        self.units.grid(row=5, column=1, sticky="w", padx=6)
+        self.units.grid(row=6, column=1, sticky="w", padx=6, pady=(6, 0))
 
         self.connect_btn = ttk.Button(frm, text="Connect", command=self.toggle_connect)
-        self.connect_btn.grid(row=6, column=0, columnspan=3, sticky="ew", pady=10)
+        self.connect_btn.grid(row=7, column=0, columnspan=3, sticky="ew", pady=10)
 
         self.status = ttk.Label(frm, text="Not connected.", font=("Segoe UI", 10, "bold"))
-        self.status.grid(row=7, column=0, columnspan=3, sticky="w")
+        self.status.grid(row=8, column=0, columnspan=3, sticky="w")
         self.log = ScrolledText(frm, height=12, state="disabled", wrap="word", font=("Consolas", 9))
-        self.log.grid(row=8, column=0, columnspan=3, sticky="nsew", pady=(6, 0))
-        frm.rowconfigure(8, weight=1)
+        self.log.grid(row=9, column=0, columnspan=3, sticky="nsew", pady=(6, 0))
+        frm.rowconfigure(9, weight=1)
 
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(100, self.poll)
@@ -103,12 +109,15 @@ class BridgeWindow:
         threading.Thread(target=lambda: self.say("streams", list_streams(1.5)), daemon=True).start()
 
     def _show_streams(self, streams) -> None:
-        self.streams = streams
-        self.stream_box.configure(values=[s.label for s in streams])
-        if streams:
+        self.streams = [s for s in streams if not is_marker_stream(s)]
+        self.marker_streams = [s for s in streams if is_marker_stream(s)]
+        self.stream_box.configure(values=[s.label for s in self.streams])
+        if self.streams:
             self.stream_box.current(0)
         else:
             self.stream_box.set("No stream found: enable LSL in your amplifier software, then Refresh")
+        self.marker_box.configure(values=["None"] + [s.label for s in self.marker_streams])
+        self.marker_box.current(0)
 
     def toggle_sim(self) -> None:
         if self.sim:
@@ -119,7 +128,8 @@ class BridgeWindow:
         else:
             self.sim = SimulatedAmplifier(synthetic(), STANDARD_32, 500.0).start()
             self.sim_btn.configure(text="Stop simulated amplifier")
-            self.say("info", "Simulated amplifier started (synthetic EEG, 32 channels). It appears in the stream list.")
+            self.say("info", "Simulated amplifier started (synthetic EEG, 32 channels, and a marker stream). "
+                             "Both appear in the lists.")
         self.root.after(600, self.refresh)
 
     def _set_connected(self, on: bool) -> None:
@@ -143,17 +153,19 @@ class BridgeWindow:
             self.say("error", "Paste the session link from the website.")
             return
         desc = self.streams[idx]
+        marker_idx = self.marker_box.current()                  # 0 is "None"
         try:
             source = LSLSource(desc)
-            self.streamer = Streamer(link, source, units=UNITS[self.units.get()], on_event=self.say)
+            markers = LSLMarkerSource(self.marker_streams[marker_idx - 1]) if marker_idx > 0 else None
+            self.streamer = Streamer(link, source, units=UNITS[self.units.get()], on_event=self.say, markers=markers)
         except (BridgeError, ValueError) as exc:
             self.say("error", str(exc))
             self.streamer = None
             return
         self._set_connected(True)
-        threading.Thread(target=self._run, args=(self.streamer, source), daemon=True).start()
+        threading.Thread(target=self._run, args=(self.streamer, source, markers), daemon=True).start()
 
-    def _run(self, streamer: Streamer, source: LSLSource) -> None:
+    def _run(self, streamer: Streamer, source: LSLSource, markers: LSLMarkerSource | None) -> None:
         async def main():
             self.loop = asyncio.get_running_loop()
             await streamer.run()
@@ -166,6 +178,8 @@ class BridgeWindow:
             self.say("error", f"Unexpected error: {exc!r}")
         finally:
             source.close()
+            if markers is not None:
+                markers.close()
             self.loop = None
             self.say("done", "")
 

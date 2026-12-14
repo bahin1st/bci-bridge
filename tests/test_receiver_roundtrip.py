@@ -42,10 +42,14 @@ class CollectingReceiver(receiver_module.Receiver):
         super().__init__(**kwargs)
         self.blocks = []
         self.times = []
+        self.got_markers = []
 
     def on_eeg(self, eeg, channels, sfreq, seq, t=None):
         self.blocks.append((eeg.copy(), channels, sfreq, seq))
         self.times.append(t)
+
+    def on_marker(self, value, t):
+        self.got_markers.append((value, t))
 
 
 HOST = "127.0.0.1"                      # not "localhost": Windows may try IPv6 first and connect late
@@ -154,10 +158,10 @@ class TimedSource(FakeSource):
         return np.full((len(idx), 4), 20.0), self.T0 + idx / self.sfreq
 
 
-async def stream_source(receiver, source, blocks=10):
+async def stream_source(receiver, source, blocks=10, markers=None):
     async with serve(receiver.handle, HOST, 0) as server:
         receiver.port = server.sockets[0].getsockname()[1]
-        streamer = Streamer(receiver.new_link(), source)
+        streamer = Streamer(receiver.new_link(), source, markers=markers)
         task = asyncio.create_task(streamer.run())
         end = time.monotonic() + 10
         while len(receiver.blocks) < blocks and time.monotonic() < end and not task.done():
@@ -184,3 +188,28 @@ def test_source_without_timestamps():
     receiver = CollectingReceiver(host=HOST, timestamps=True)
     asyncio.run(stream_source(receiver, FakeSource()))
     assert len(receiver.blocks) >= 10 and all(np.isnan(t) for t in receiver.times)
+
+
+class FakeMarkers:
+    """A marker stream that sends 'stimulus' and then 'response' once, at known LSL times."""
+    name = "test markers"
+
+    def __init__(self):
+        self.pending = [("stimulus", 5000.25), (["response", "left"], 5000.75)]
+
+    def read(self):
+        out, self.pending = self.pending, []
+        return out
+
+
+def test_markers_when_asked():
+    receiver = CollectingReceiver(host=HOST, timestamps=True, markers=True)
+    asyncio.run(stream_source(receiver, TimedSource(), markers=FakeMarkers()))
+    assert receiver.got_markers == [("stimulus", 5000.25), (["response", "left"], 5000.75)]   # values and exact times
+    assert len(receiver.blocks) >= 10                                                     # EEG still flows
+
+
+def test_no_markers_unless_asked():
+    receiver = CollectingReceiver(host=HOST, timestamps=True)
+    asyncio.run(stream_source(receiver, TimedSource(), markers=FakeMarkers()))
+    assert receiver.got_markers == [] and len(receiver.blocks) >= 10

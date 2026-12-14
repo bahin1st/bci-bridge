@@ -40,6 +40,7 @@ bci-bridge list                                   # show the LSL streams on your
 bci-bridge connect wss://<site>/<path>/<token>     # stream the (only) EEG stream to a session link
 bci-bridge connect <link> --stream "LiveAmp-0123" --units uV
 bci-bridge connect <link> --simulate              # test without hardware (synthetic EEG)
+bci-bridge connect <link> --markers               # also forward an LSL marker stream (events)
 bci-bridge connect <link> --simulate --file rec.npz   # replay a recording (.npz: eeg, channels, sfreq; or .csv + --rate)
 ```
 
@@ -75,8 +76,8 @@ bci-bridge connect ws://127.0.0.1:8765/bridge/<token> --simulate
 
 The receiver prints what arrives once per second and writes the EEG to `eeg.csv`. Your own processing goes in its
 `on_eeg()` method, which gets every 100 ms block as a `(samples × channels)` array in microvolts. Ask for another rate
-with `--sfreq 250` or `--sfreq native`, and add `--timestamps` to receive the exact LSL time of every sample
-(for aligning the EEG with events).
+with `--sfreq 250` or `--sfreq native`, and add `--timestamps` to receive the exact LSL time of every sample, and `--markers` to receive event
+markers ("stimulus shown", ...) on the same clock, for aligning the EEG with events.
 
 ## Customising it
 

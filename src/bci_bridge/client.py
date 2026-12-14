@@ -15,7 +15,7 @@ from . import __version__
 from .dsp import TARGET_SFREQ, Framer, SampleClock, StreamResampler, frame_samples, guess_scale, unit_scale
 
 PROTOCOL_VERSION = 1
-FEATURES = ["timestamps"]        # optional extras a receiver can ask for in its 'ready' (docs/PROTOCOL.md)
+FEATURES = ["timestamps", "markers"]   # optional extras a receiver can ask for in its 'ready' (docs/PROTOCOL.md)
 POLL_S = 0.02                    # how often the source is read
 STALL_WARN_S = 3.0               # warn if the amplifier sends nothing for this long
 MAX_SFREQ = 10_000
@@ -141,10 +141,14 @@ def read_source(source) -> tuple[np.ndarray, np.ndarray | None]:
 
 
 class Streamer:
-    """Connects a source (an object with .channels, .units, .sfreq and .read()) to a session link."""
+    """Connects a source (an object with .channels, .units, .sfreq and .read()) to a session link.
+
+    markers: an optional marker source (.name and .read() -> [(value, LSL time)]) whose events are forwarded
+    when the receiver asks for them.
+    """
 
     def __init__(self, link: str, source, units: str | None = "auto", channel_names: list[str] | None = None,
-                 on_event: Callable[[str, str], None] = lambda kind, msg: None):
+                 on_event: Callable[[str, str], None] = lambda kind, msg: None, markers=None):
         self.url = websocket_url(link)
         self.source = source
         self.units = units
@@ -156,6 +160,8 @@ class Streamer:
         self.seconds_sent = 0.0
         self.sfreq = float(TARGET_SFREQ)       # the rate actually sent, set by the receiver's 'ready'
         self.timestamps = False                # whether frames carry LSL times, set by the receiver's 'ready'
+        self.marker_source = markers
+        self.send_markers = False              # whether markers are forwarded, set by the receiver's 'ready'
         self.error: str | None = None          # set when the receiver reports a problem
 
     def stop(self) -> None:
@@ -192,6 +198,11 @@ class Streamer:
                 self.on_event("info", line)
             if self.timestamps:
                 self.on_event("info", "Sending the LSL time of every block.")
+            self.send_markers = self.marker_source is not None and reply.get("markers") is True
+            if self.send_markers:
+                self.on_event("info", f"Forwarding markers from '{self.marker_source.name}'.")
+            elif self.marker_source is not None:
+                self.on_event("warn", "The receiver didn't ask for markers, so they are not sent.")
             receiver = asyncio.create_task(self._receive(ws))
             try:
                 await self._send_loop(ws, receiver)
@@ -253,6 +264,10 @@ class Streamer:
             elif not warned and time.monotonic() - last_data > STALL_WARN_S:
                 self.on_event("warn", "No data from the amplifier for a few seconds. Is it still streaming?")
                 warned = True
+            if self.marker_source is not None:
+                for value, at in await asyncio.to_thread(self.marker_source.read):
+                    if self.send_markers:
+                        await ws.send(json.dumps({"type": "marker", "value": value, "time": at}))
             if receiver.done() and self.error is None:
                 exc = receiver.exception() if not receiver.cancelled() else None
                 raise BridgeError(f"The receiver closed the connection{': ' + str(exc) if exc else '.'}")

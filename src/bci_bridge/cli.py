@@ -4,6 +4,7 @@
   bci-bridge list                    show the LSL streams on this network
   bci-bridge connect LINK            stream the EEG stream to the session link from the website
   bci-bridge connect LINK --simulate stream a simulated amplifier instead (test without hardware)
+  bci-bridge connect LINK --markers  also forward event markers from an LSL marker stream
   bci-bridge simulate                only publish the simulated amplifier as an LSL stream
 """
 
@@ -16,8 +17,8 @@ import time
 
 from . import __version__
 from .client import BridgeError, Streamer
-from .simulate import STANDARD_32, STREAM_NAME, SimulatedAmplifier, load_recording, synthetic
-from .sources import LSLSource, find_stream, list_streams
+from .simulate import MARKER_STREAM_NAME, STANDARD_32, STREAM_NAME, SimulatedAmplifier, load_recording, synthetic
+from .sources import LSLMarkerSource, LSLSource, find_marker_stream, find_stream, list_streams
 
 
 def _say(kind: str, msg: str) -> None:
@@ -71,8 +72,13 @@ def cmd_connect(args) -> int:
         desc = find_stream(streams, STREAM_NAME if sim else args.stream)
         source = LSLSource(desc)
         _say("info", f"EEG stream: {desc.label}")
+        markers = None
+        if args.markers is not None:                     # --markers, with or without a stream name
+            marker_desc = find_marker_stream(streams, MARKER_STREAM_NAME if sim and not args.markers else args.markers)
+            markers = LSLMarkerSource(marker_desc)
+            _say("info", f"Marker stream: {marker_desc.label}")
         names = [c.strip() for c in args.channels.split(",")] if args.channels else None
-        streamer = Streamer(args.link, source, units=args.units, channel_names=names, on_event=_say)
+        streamer = Streamer(args.link, source, units=args.units, channel_names=names, on_event=_say, markers=markers)
 
         async def main():
             task = asyncio.create_task(streamer.run())
@@ -116,6 +122,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--stream", help="name of the LSL stream (needed if there are several)")
     s.add_argument("--units", default="auto", help="units of the stream: auto (default), uV, mV or V")
     s.add_argument("--channels", help="comma-separated channel names, if the stream doesn't provide them")
+    s.add_argument("--markers", nargs="?", const="", metavar="NAME",
+                   help="also forward an LSL marker stream (its name, needed if there are several)")
     s.add_argument("--simulate", action="store_true", help="stream a simulated amplifier (no hardware needed)")
     s.add_argument("--file", help="with --simulate: replay this recording (.npz or .csv) instead of synthetic EEG")
     s.add_argument("--rate", type=float, help="with --simulate: sampling rate (synthetic EEG or a .csv file)")

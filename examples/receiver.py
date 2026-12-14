@@ -4,9 +4,11 @@
     python receiver.py                           # prints a link such as ws://127.0.0.1:8765/bridge/3f9a...
     python receiver.py --sfreq native --save eeg.csv
     python receiver.py --timestamps --save eeg.csv  # also receive the LSL time of every sample
+    python receiver.py --timestamps --markers       # and event markers (stimulus shown, ...) on the same clock
 
 Paste the printed link into BCI Bridge and press Connect. Each block of EEG (about 100 ms) is passed to on_eeg(),
-with the LSL time of its first sample when timestamps are on; put your own processing there. The protocol is described in docs/PROTOCOL.md.
+with the LSL time of its first sample when timestamps are on; each event marker is passed to on_marker().
+Put your own processing there. The protocol is described in docs/PROTOCOL.md.
 
 On a public server, run this behind HTTPS (for example Nginx with a certificate) and give out wss:// links.
 """
@@ -44,6 +46,7 @@ class Receiver:
     port: int = 8765
     sfreq: float | str | None = None    # None: 500 Hz (the default); a number; or "native"
     timestamps: bool = False            # ask for the LSL time of every block (BCI Bridge 1.2 and newer)
+    markers: bool = False               # ask for event markers, if the researcher picked a marker stream (1.2+)
     lifetime_s: float = 1200
     sessions: dict[str, Session] = field(default_factory=dict)
 
@@ -55,6 +58,9 @@ class Receiver:
     def on_eeg(self, eeg: np.ndarray, channels: list[str], sfreq: float, seq: int, t: float | None = None) -> None:
         """Called for every block: eeg is (samples x channels) in microvolts; t is the LSL time of its first sample
         (seconds, None without timestamps). Sample i of the block was recorded at t + i / sfreq."""
+
+    def on_marker(self, value, t: float) -> None:
+        """Called for every event marker: its value (e.g. "stimulus") and LSL time, on the same clock as the EEG."""
 
     def on_end(self) -> None:
         """Called when the bridge disconnects."""
@@ -78,6 +84,8 @@ class Receiver:
         timed = self.timestamps and "timestamps" in hello.get("features", [])    # older bridges can't
         if timed:
             ready["timestamps"] = True
+        if self.markers and "markers" in hello.get("features", []):
+            ready["markers"] = True
         await ws.send(json.dumps(ready))
         header = HEADER_T if timed else HEADER
         rate = hello["source_sfreq"] if self.sfreq == "native" else (self.sfreq or hello["sfreq"])
@@ -88,6 +96,10 @@ class Receiver:
                     seq, n, k, *t = header.unpack_from(message)
                     eeg = np.frombuffer(message, dtype="<f4", offset=header.size).reshape(n, k)
                     self.on_eeg(eeg, channels, rate, seq, t[0] if t else None)
+                else:
+                    msg = json.loads(message)
+                    if msg.get("type") == "marker":
+                        self.on_marker(msg["value"], msg["time"])
                 if time.monotonic() > session.expires:
                     await self._refuse(ws, "The session reached its time limit.")
                     break
@@ -111,6 +123,15 @@ class PrintingReceiver(Receiver):
         self.samples = 0
         self.last_report = time.monotonic()
         self.file = None
+        self.marker_file = None
+
+    def on_marker(self, value, t):
+        print(f"marker {value!r} at LSL time {t:.3f}", flush=True)
+        if self.save:
+            if self.marker_file is None:
+                self.marker_file = open(self.save.removesuffix(".csv") + "_markers.csv", "w", encoding="utf-8")
+                self.marker_file.write("lsl_time,value\n")
+            self.marker_file.write(f"{t:.6f},{json.dumps(value)}\n")
 
     def on_eeg(self, eeg, channels, sfreq, seq, t=None):
         if self.save and self.file is None:
@@ -127,9 +148,10 @@ class PrintingReceiver(Receiver):
                   f"{len(channels)} channels, mean |EEG| {np.abs(eeg).mean():.1f} uV{at}", flush=True)
 
     def on_end(self):
-        if self.file:
-            self.file.close()
-            self.file = None
+        for f in (self.file, self.marker_file):
+            if f:
+                f.close()
+        self.file = self.marker_file = None
         print("BCI Bridge disconnected.", flush=True)
 
 
@@ -140,10 +162,12 @@ async def main() -> None:
     parser.add_argument("--sfreq", default=None, help="sampling rate to receive: a number, or 'native' (default 500)")
     parser.add_argument("--save", help="write the received EEG to this CSV file")
     parser.add_argument("--timestamps", action="store_true", help="also receive the LSL time of every sample")
+    parser.add_argument("--markers", action="store_true", help="also receive event markers (saved to *_markers.csv)")
     args = parser.parse_args()
     sfreq = args.sfreq if args.sfreq in (None, "native") else float(args.sfreq)
 
-    receiver = PrintingReceiver(save=args.save, host=args.host, port=args.port, sfreq=sfreq, timestamps=args.timestamps)
+    receiver = PrintingReceiver(save=args.save, host=args.host, port=args.port, sfreq=sfreq, timestamps=args.timestamps,
+                                markers=args.markers)
     async with serve(receiver.handle, args.host, args.port, max_size=2**22):
         print("Paste this link into BCI Bridge:\n\n   ", receiver.new_link(), "\n", flush=True)
         await asyncio.get_running_loop().create_future()      # run until Ctrl+C

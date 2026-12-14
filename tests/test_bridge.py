@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from bci_bridge.client import BridgeError, UnitDetector, declared_scale, websocket_url
+from bci_bridge.sources import StreamDescription, find_marker_stream, find_stream
 from bci_bridge.dsp import FRAME_SAMPLES, HEADER, HEADER_T, Framer, SampleClock, StreamResampler, guess_scale, unit_scale
 
 
@@ -120,3 +121,19 @@ def test_framer_with_times_after_resampling():
     times = [HEADER_T.unpack_from(f)[3] for f in frames]
     assert times == pytest.approx(50.0 + 0.1 * np.arange(len(frames)))
     assert len(Framer(2).push(np.zeros((50, 2)))[0]) == HEADER.size + 4 * 50 * 2   # without times: unchanged
+
+
+def _desc(name, kind):
+    return StreamDescription(name, kind, 1 if kind == "Markers" else 32, 0.0 if kind == "Markers" else 500.0,
+                             "lab-pc", name, name, None)
+
+
+def test_finding_marker_streams():
+    eeg, stim, resp = _desc("LiveAmp", "EEG"), _desc("Stimuli", "Markers"), _desc("Responses", "Markers")
+    assert find_marker_stream([eeg, stim], None) is stim                # the only one
+    assert find_marker_stream([eeg, stim, resp], "Responses") is resp   # by name
+    assert find_stream([eeg, stim, resp], None) is eeg                  # markers are never taken as the EEG
+    with pytest.raises(LookupError, match="Several"):
+        find_marker_stream([eeg, stim, resp], None)
+    with pytest.raises(LookupError, match="No marker stream"):
+        find_marker_stream([eeg], None)

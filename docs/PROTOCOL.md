@@ -58,7 +58,7 @@ All control messages are JSON **text** messages with a `type` field. EEG is sent
 ```json
 {"type": "hello", "version": 1, "channels": ["Fp1", "Fp2", "C3", "Cz", "C4"], "sfreq": 500,
  "source_sfreq": 1000, "units": "uV", "source": "LiveAmp-01234", "bridge": "1.2.0",
- "features": ["timestamps"]}
+ "features": ["timestamps", "markers"]}
 ```
 
 | Field | Meaning |
@@ -70,7 +70,7 @@ All control messages are JSON **text** messages with a `type` field. EEG is sent
 | `units` | always `"uV"`: BCI Bridge converts to microvolts |
 | `source` | the name of the amplifier's LSL stream |
 | `bridge` | the BCI Bridge version |
-| `features` | optional extras this BCI Bridge can send if you ask for them in `ready` (since 1.2: `"timestamps"`). Missing in older versions. |
+| `features` | optional extras this BCI Bridge can send if you ask for them in `ready` (since 1.2: `"timestamps"`, `"markers"`). Missing in older versions. |
 
 ### `ready` (receiver → BCI Bridge): accept the stream
 
@@ -86,6 +86,7 @@ Optional fields:
 |---|---|
 | `sfreq` | the rate you want: a number (e.g. `250`), or `"native"` for the amplifier's own rate. Default 500. |
 | `timestamps` | `true` to receive the LSL time of every frame (section 4). Only ask if `hello.features` contains `"timestamps"`. |
+| `markers` | `true` to receive event markers (see `marker` below), if the researcher picked a marker stream. Only ask if `hello.features` contains `"markers"`. |
 | `message` | a sentence shown to the researcher, e.g. `"Connected: 32 channels."` |
 | `present`, `missing` | lists of channel names you will use / estimate; shown as "N electrodes found" |
 | `expires_in` | seconds left in the session; shown to the researcher |
@@ -99,6 +100,23 @@ Optional fields:
 
 BCI Bridge shows `message` to the researcher and disconnects. Send it instead of `ready` to refuse a stream (unknown
 link, unsupported version, unsuitable channels), or at any time later to stop. Then close the connection.
+
+### `marker` (BCI Bridge → receiver, only if your `ready` asked for markers)
+
+```json
+{"type": "marker", "value": "stimulus", "time": 155375.185238}
+```
+
+One message per event from the LSL marker stream the researcher picked in BCI Bridge (experiment software such as
+PsychoPy or OpenSesame often publishes one: "stimulus shown", "trial start", ...).
+
+| Field | Meaning |
+|---|---|
+| `value` | the marker as the stream sent it: usually a string, a number, or a list for a stream with several channels |
+| `time` | when it happened, in seconds on the same LSL clock as the EEG timestamps (section 6) |
+
+Markers arrive as they happen, as text messages between the binary EEG frames. Match them to the EEG by `time`, not by
+arrival order. With timestamps on, EEG sample `i` of a frame was recorded at `time + i / sfreq`.
 
 ### `status` (receiver → BCI Bridge, optional, any time)
 
@@ -184,6 +202,8 @@ function decode(buffer, timestamps = false) {   // an ArrayBuffer
   count from an arbitrary starting point (often the computer's start-up), so use differences between them, for
   example to align the EEG with events from other LSL streams on the same clock. Sample `i` of a frame was recorded
   at `time + i / sfreq`. When BCI Bridge resamples, each time is that of the original moment the sample stands for.
+- **Markers** (optional): event markers carry their own LSL time on the same clock, so you can cut the EEG around
+  each event exactly, for example 0.2 s before to 0.8 s after a stimulus.
 - **Bandwidth:** about 4 bytes × channels × rate, e.g. 64 kB/s for 32 channels at 500 Hz.
 
 ## 7. Adding it to your website
@@ -212,7 +232,7 @@ function decode(buffer, timestamps = false) {   // an ArrayBuffer
 |---|---|---|
 | 1 | 1.0 | first version |
 | 1 | 1.1 | optional `sfreq` and `message` in `ready`; any `ws://`/`wss://` link |
-| 1 | 1.2 | `features` in `hello`; optional `timestamps` in `ready` (16-byte frame header) |
+| 1 | 1.2 | `features` in `hello`; optional `timestamps` (16-byte frame header) and `markers` (`marker` messages) in `ready` |
 
 New optional fields can appear in later versions; ignore fields you don't know. Incompatible changes increase the
 protocol version, which you check in `hello`.

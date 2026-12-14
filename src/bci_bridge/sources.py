@@ -1,4 +1,4 @@
-"""EEG sources: Lab Streaming Layer (LSL) streams published by the amplifier software."""
+"""Sources: Lab Streaming Layer (LSL) streams of EEG (from the amplifier software) and of event markers."""
 
 from __future__ import annotations
 
@@ -32,6 +32,25 @@ def list_streams(wait_s: float = 2.0) -> list[StreamDescription]:
                                        info.hostname(), info.source_id(), info.uid(), info))
     found.sort(key=lambda s: (s.type.upper() != "EEG", s.name))
     return found
+
+
+def is_marker_stream(desc: StreamDescription) -> bool:
+    return desc.type.lower() == "markers"
+
+
+def find_marker_stream(streams: list[StreamDescription], name: str | None) -> StreamDescription:
+    """The marker stream called `name`, or the only marker stream when no name is given."""
+    markers = [s for s in streams if is_marker_stream(s)]
+    if name:
+        for s in markers:
+            if s.name == name or s.source_id == name:
+                return s
+        raise LookupError(f"No marker stream called {name!r}. Marker streams found: " +
+                          (", ".join(s.name for s in markers) or "none"))
+    if len(markers) == 1:
+        return markers[0]
+    raise LookupError("No marker stream found." if not markers else
+                      "Several marker streams found; choose one with --markers NAME: " + ", ".join(s.name for s in markers))
 
 
 def find_stream(streams: list[StreamDescription], name: str | None) -> StreamDescription:
@@ -75,6 +94,28 @@ class LSLSource:
         if not data:
             return np.empty((0, self.desc.n_channels)), np.empty(0)
         return np.asarray(data, dtype=np.float64), np.asarray(times, dtype=np.float64)
+
+    def close(self) -> None:
+        self.inlet.close_stream()
+
+
+class LSLMarkerSource:
+    """Reads event markers (e.g. "stimulus shown") and their LSL times from an LSL marker stream.
+
+    Times are put on this computer's LSL clock, the same clock as the EEG timestamps.
+    """
+
+    def __init__(self, desc: StreamDescription):
+        import pylsl
+        self.desc = desc
+        self.name = desc.name
+        flags = pylsl.proc_clocksync | pylsl.proc_monotonize       # markers are irregular: no dejitter
+        self.inlet = pylsl.StreamInlet(desc.info, max_buflen=30, recover=True, processing_flags=flags)
+
+    def read(self) -> list[tuple[object, float]]:
+        """The markers that arrived since the last call, as (value, LSL time); a value is a list for multi-channel streams."""
+        values, times = self.inlet.pull_chunk(timeout=0.0, max_samples=1024)
+        return [(v[0] if len(v) == 1 else list(v), float(t)) for v, t in zip(values or [], times or [])]
 
     def close(self) -> None:
         self.inlet.close_stream()
