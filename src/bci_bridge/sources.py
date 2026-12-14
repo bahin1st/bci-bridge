@@ -53,23 +53,28 @@ def find_stream(streams: list[StreamDescription], name: str | None) -> StreamDes
 
 
 class LSLSource:
-    """Reads samples from one LSL stream."""
+    """Reads samples, and their LSL timestamps, from one LSL stream.
+
+    Timestamps are put on this computer's LSL clock (clock sync, for amplifiers on another computer) and
+    smoothed (dejitter), so they follow the amplifier's sampling closely.
+    """
 
     def __init__(self, desc: StreamDescription):
         import pylsl
         self.desc = desc
         self.name = desc.name
-        self.inlet = pylsl.StreamInlet(desc.info, max_buflen=30, recover=True)
+        flags = pylsl.proc_clocksync | pylsl.proc_dejitter | pylsl.proc_monotonize
+        self.inlet = pylsl.StreamInlet(desc.info, max_buflen=30, recover=True, processing_flags=flags)
         full = self.inlet.info(timeout=5.0)
         self.channels, self.units, self.types = _channel_metadata(full, desc.n_channels)
         self.sfreq = desc.sfreq
 
-    def read(self) -> np.ndarray:
-        """Whatever has arrived since the last call: (samples x channels), possibly empty."""
-        data, _ = self.inlet.pull_chunk(timeout=0.0, max_samples=8192)
+    def read(self) -> tuple[np.ndarray, np.ndarray]:
+        """Whatever has arrived since the last call: (samples x channels) and their LSL times, possibly empty."""
+        data, times = self.inlet.pull_chunk(timeout=0.0, max_samples=8192)
         if not data:
-            return np.empty((0, self.desc.n_channels))
-        return np.asarray(data, dtype=np.float64)
+            return np.empty((0, self.desc.n_channels)), np.empty(0)
+        return np.asarray(data, dtype=np.float64), np.asarray(times, dtype=np.float64)
 
     def close(self) -> None:
         self.inlet.close_stream()

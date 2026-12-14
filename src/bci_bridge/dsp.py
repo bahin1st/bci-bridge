@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 import struct
+from typing import Callable
 
 import numpy as np
 from scipy.signal import butter, sosfilt, sosfilt_zi
@@ -11,6 +13,7 @@ TARGET_SFREQ = 500                    # sent unless the receiver asks for anothe
 FRAME_S = 0.1                         # one frame every 100 ms
 FRAME_SAMPLES = 50                    # 100 ms at 500 Hz
 HEADER = struct.Struct("<IHH")        # sequence number, samples, channels (little endian)
+HEADER_T = struct.Struct("<IHHd")     # the same + LSL time of the frame's first sample, when the receiver asks
 
 _UNITS = {"uv": 1.0, "microvolt": 1.0, "microvolts": 1.0, "µv": 1.0, "μv": 1.0,
           "mv": 1e3, "millivolt": 1e3, "millivolts": 1e3,
@@ -96,20 +99,63 @@ def frame_samples(sfreq: float) -> int:
     return max(1, round(sfreq * FRAME_S))
 
 
-class Framer:
-    """Collects samples and cuts them into numbered binary frames (header + float32 microvolts)."""
+class SampleClock:
+    """The LSL time of any position in the source stream, from the timestamps LSL delivered with the samples.
 
-    def __init__(self, n_channels: int, samples_per_frame: int = FRAME_SAMPLES):
+    Positions count source samples from the first one received (they may be fractional after resampling).
+    Between two samples the time is interpolated; past the newest sample it is extrapolated at the nominal rate.
+    """
+
+    def __init__(self, sfreq: float):
+        self.sfreq = float(sfreq)
+        self.times = np.empty(0)
+        self.first = 0                                   # position of times[0]
+
+    def add(self, times: np.ndarray) -> None:
+        self.times = np.concatenate([self.times, np.asarray(times, dtype=np.float64)])
+
+    def at(self, pos: float) -> float:
+        if not len(self.times):
+            return math.nan
+        i = pos - self.first
+        i0 = min(max(int(math.floor(i)), 0), len(self.times) - 1)
+        if i0 + 1 < len(self.times):
+            return float(self.times[i0] + (i - i0) * (self.times[i0 + 1] - self.times[i0]))
+        return float(self.times[i0] + (i - i0) / self.sfreq)
+
+    def forget_before(self, pos: float) -> None:
+        """Drop timestamps that no frame can still need."""
+        drop = int(math.floor(pos - self.first)) - 1
+        if drop > 0:
+            self.times = self.times[drop:]
+            self.first += drop
+
+
+class Framer:
+    """Collects samples and cuts them into numbered binary frames (header + float32 microvolts).
+
+    With time_of (output sample index -> LSL time), each header also carries the time of the frame's first sample.
+    """
+
+    def __init__(self, n_channels: int, samples_per_frame: int = FRAME_SAMPLES,
+                 time_of: Callable[[int], float] | None = None):
         self.n_channels = n_channels
         self.size = samples_per_frame
+        self.time_of = time_of
         self.buffer = np.empty((0, n_channels), dtype=np.float32)
         self.seq = 0
+        self.framed = 0                                  # output samples already put into frames
 
     def push(self, samples: np.ndarray) -> list[bytes]:
         self.buffer = np.vstack([self.buffer, samples.astype(np.float32)])
         frames = []
         while len(self.buffer) >= self.size:
             block, self.buffer = self.buffer[:self.size], self.buffer[self.size:]
-            frames.append(HEADER.pack(self.seq, self.size, self.n_channels) + block.astype("<f4").tobytes())
+            if self.time_of is None:
+                header = HEADER.pack(self.seq, self.size, self.n_channels)
+            else:
+                header = HEADER_T.pack(self.seq, self.size, self.n_channels, self.time_of(self.framed))
+            frames.append(header + block.astype("<f4").tobytes())
             self.seq = (self.seq + 1) % 2**32
+            self.framed += self.size
         return frames

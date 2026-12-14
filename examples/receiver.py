@@ -3,9 +3,10 @@
     pip install websockets numpy
     python receiver.py                           # prints a link such as ws://127.0.0.1:8765/bridge/3f9a...
     python receiver.py --sfreq native --save eeg.csv
+    python receiver.py --timestamps --save eeg.csv  # also receive the LSL time of every sample
 
-Paste the printed link into BCI Bridge and press Connect. Each block of EEG (about 100 ms) is passed to on_eeg();
-put your own processing there. The protocol is described in docs/PROTOCOL.md.
+Paste the printed link into BCI Bridge and press Connect. Each block of EEG (about 100 ms) is passed to on_eeg(),
+with the LSL time of its first sample when timestamps are on; put your own processing there. The protocol is described in docs/PROTOCOL.md.
 
 On a public server, run this behind HTTPS (for example Nginx with a certificate) and give out wss:// links.
 """
@@ -26,6 +27,7 @@ from websockets.exceptions import ConnectionClosed
 
 PROTOCOL_VERSION = 1
 HEADER = struct.Struct("<IHH")          # sequence number, samples, channels (little endian)
+HEADER_T = struct.Struct("<IHHd")       # the same + LSL time of the block's first sample (with timestamps on)
 
 
 @dataclass
@@ -41,6 +43,7 @@ class Receiver:
     host: str = "127.0.0.1"
     port: int = 8765
     sfreq: float | str | None = None    # None: 500 Hz (the default); a number; or "native"
+    timestamps: bool = False            # ask for the LSL time of every block (BCI Bridge 1.2 and newer)
     lifetime_s: float = 1200
     sessions: dict[str, Session] = field(default_factory=dict)
 
@@ -49,8 +52,9 @@ class Receiver:
         self.sessions[token] = Session(token, time.monotonic() + self.lifetime_s)
         return f"ws://{self.host}:{self.port}/bridge/{token}"
 
-    def on_eeg(self, eeg: np.ndarray, channels: list[str], sfreq: float, seq: int) -> None:
-        """Called for every block: eeg is (samples x channels) in microvolts."""
+    def on_eeg(self, eeg: np.ndarray, channels: list[str], sfreq: float, seq: int, t: float | None = None) -> None:
+        """Called for every block: eeg is (samples x channels) in microvolts; t is the LSL time of its first sample
+        (seconds, None without timestamps). Sample i of the block was recorded at t + i / sfreq."""
 
     def on_end(self) -> None:
         """Called when the bridge disconnects."""
@@ -71,15 +75,19 @@ class Receiver:
         ready = {"type": "ready", "message": f"Connected: receiving {len(channels)} channels."}
         if self.sfreq is not None:
             ready["sfreq"] = self.sfreq
+        timed = self.timestamps and "timestamps" in hello.get("features", [])    # older bridges can't
+        if timed:
+            ready["timestamps"] = True
         await ws.send(json.dumps(ready))
+        header = HEADER_T if timed else HEADER
         rate = hello["source_sfreq"] if self.sfreq == "native" else (self.sfreq or hello["sfreq"])
 
         try:
             async for message in ws:
                 if isinstance(message, bytes):
-                    seq, n, k = HEADER.unpack_from(message)
-                    eeg = np.frombuffer(message, dtype="<f4", offset=HEADER.size).reshape(n, k)
-                    self.on_eeg(eeg, channels, rate, seq)
+                    seq, n, k, *t = header.unpack_from(message)
+                    eeg = np.frombuffer(message, dtype="<f4", offset=header.size).reshape(n, k)
+                    self.on_eeg(eeg, channels, rate, seq, t[0] if t else None)
                 if time.monotonic() > session.expires:
                     await self._refuse(ws, "The session reached its time limit.")
                     break
@@ -104,17 +112,19 @@ class PrintingReceiver(Receiver):
         self.last_report = time.monotonic()
         self.file = None
 
-    def on_eeg(self, eeg, channels, sfreq, seq):
+    def on_eeg(self, eeg, channels, sfreq, seq, t=None):
         if self.save and self.file is None:
             self.file = open(self.save, "w", encoding="utf-8")
-            self.file.write(",".join(channels) + "\n")
+            self.file.write(",".join((["lsl_time"] if t is not None else []) + channels) + "\n")
         if self.file:
-            np.savetxt(self.file, eeg, delimiter=",", fmt="%.3f")
+            rows = eeg if t is None else np.column_stack([t + np.arange(len(eeg)) / sfreq, eeg])
+            np.savetxt(self.file, rows, delimiter=",", fmt=(["%.6f"] if t is not None else []) + ["%.3f"] * eeg.shape[1])
         self.samples += len(eeg)
         if time.monotonic() - self.last_report >= 1:
             self.last_report = time.monotonic()
+            at = f", LSL time {t:.3f}" if t is not None else ""
             print(f"block {seq:6d}: {self.samples / sfreq:7.1f} s received at {sfreq:g} Hz, "
-                  f"{len(channels)} channels, mean |EEG| {np.abs(eeg).mean():.1f} uV", flush=True)
+                  f"{len(channels)} channels, mean |EEG| {np.abs(eeg).mean():.1f} uV{at}", flush=True)
 
     def on_end(self):
         if self.file:
@@ -129,10 +139,11 @@ async def main() -> None:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--sfreq", default=None, help="sampling rate to receive: a number, or 'native' (default 500)")
     parser.add_argument("--save", help="write the received EEG to this CSV file")
+    parser.add_argument("--timestamps", action="store_true", help="also receive the LSL time of every sample")
     args = parser.parse_args()
     sfreq = args.sfreq if args.sfreq in (None, "native") else float(args.sfreq)
 
-    receiver = PrintingReceiver(save=args.save, host=args.host, port=args.port, sfreq=sfreq)
+    receiver = PrintingReceiver(save=args.save, host=args.host, port=args.port, sfreq=sfreq, timestamps=args.timestamps)
     async with serve(receiver.handle, args.host, args.port, max_size=2**22):
         print("Paste this link into BCI Bridge:\n\n   ", receiver.new_link(), "\n", flush=True)
         await asyncio.get_running_loop().create_future()      # run until Ctrl+C
