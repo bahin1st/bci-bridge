@@ -6,6 +6,8 @@ dist/
 build-env/
 .venv/
 .pytest_cache/
+node_modules/
+examples/javascript/package-lock.json
 
 # MSIX packaging (built locally for the Microsoft Store)
 msix-build/

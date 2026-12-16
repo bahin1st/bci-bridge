@@ -7,7 +7,11 @@ server over a WebSocket, describes the stream, and then sends the EEG in small b
 amplifier ──LSL──► BCI Bridge (researcher's computer) ══ WebSocket ══► your receiver ──► your application
 ```
 
-A complete, tested receiver in about 150 lines of Python is in [`examples/receiver.py`](../examples/receiver.py).
+Complete, tested receivers you can copy (MIT licence):
+
+- [the example website](../examples): a small website with a "Start session" button, the link, and the live EEG on a
+  chart, with the server in Python and in JavaScript (Node.js)
+- [`examples/python/receiver.py`](../examples/python/receiver.py): without a website, in about 150 lines of Python
 
 - [1. Session links](#1-session-links)
 - [2. Connection](#2-connection)
@@ -224,14 +228,15 @@ order, at the agreed rate. BCI Bridge does not adapt to changes in the amplifier
 ## 7. Adding it to your website
 
 1. **A WebSocket endpoint** that accepts BCI Bridge connections at a path containing the token, following sections 3-5.
-   In Python, `examples/receiver.py` can be used as it is or copied into your server. Other languages need only a
-   WebSocket server and the decoding above.
+   In Python and JavaScript, start from the server in `examples/python` or
+   `examples/javascript`. Other languages need only a WebSocket server
+   and the decoding above.
 2. **A page with a "Start session" button.** It creates a token, stores it with an expiry time, and shows the link
    (`wss://your-site/bridge/<token>`) with a copy button. Tell the researcher to open BCI Bridge, pick the EEG stream,
    paste the link and press Connect.
 3. **Your processing.** Each frame is a `(samples × channels)` block in microvolts; feed it to your filters, model,
    display or recorder. To show the data in the researcher's browser, forward it from your server to the page over a
-   second WebSocket, as the Grasp-and-Lift BCI website does.
+   second WebSocket, as the example website and the Grasp-and-Lift BCI website do.
 
 ## 8. Security checklist
 

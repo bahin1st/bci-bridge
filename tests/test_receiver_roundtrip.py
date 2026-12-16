@@ -1,4 +1,4 @@
-"""BCI Bridge -> the example receiver (examples/receiver.py), over a real local WebSocket."""
+"""BCI Bridge -> the example receiver (examples/python/receiver.py), over a real local WebSocket."""
 
 import asyncio
 import importlib.util
@@ -14,7 +14,7 @@ from websockets.asyncio.server import serve
 
 from bci_bridge.client import BridgeError, Streamer
 
-spec = importlib.util.spec_from_file_location("receiver", Path(__file__).parents[1] / "examples" / "receiver.py")
+spec = importlib.util.spec_from_file_location("receiver", Path(__file__).parents[1] / "examples" / "python" / "receiver.py")
 receiver_module = importlib.util.module_from_spec(spec)
 sys.modules["receiver"] = receiver_module
 spec.loader.exec_module(receiver_module)

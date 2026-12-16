@@ -21,8 +21,10 @@ participant's brain signals live.
 
 ## Install
 
-- **Windows:** download `BCI-Bridge.exe` from the [Releases](../../releases) page and double-click it. No Python needed.
-  (Until the app is code-signed, Windows may show "Windows protected your PC": click *More info → Run anyway*.)
+- **Windows:** install **[BCI Bridge from the Microsoft Store](https://apps.microsoft.com/detail/9PNK2GJBK35T)** (free, by
+  Nesar Ahmad Bahin). No Python needed, and the Store keeps it up to date.
+- **Windows, without the Store:** download `BCI-Bridge.exe` from the [Releases](../../releases) page and double-click it.
+  (This file isn't code-signed, so Windows may show "Windows protected your PC": click *More info → Run anyway*.)
 - **Any system with Python 3.9+:** `pip install git+https://github.com/bahin1st/bci-bridge`, then run `bci-bridge`.
 
 ## Use
@@ -69,11 +71,21 @@ Any website or application can receive BCI Bridge streams. It needs a WebSocket 
 links. The full reference, with message formats, frame layout and decoding code in Python and JavaScript, is in
 **[docs/PROTOCOL.md](docs/PROTOCOL.md)**.
 
-To try it in two minutes, run the example receiver and stream the simulated amplifier into it:
+The quickest start is the **[example website](examples)**: a page with a "Start session" button that creates the link
+and draws the live EEG, with its server in Python or JavaScript. It runs on your computer in a few minutes, and the
+simulated amplifier is enough to try it.
+
+```
+cd examples/python                    # or: cd examples/javascript
+pip install websockets numpy          #     npm install
+python server.py                      #     node server.js
+```
+
+Without a website, run the example receiver and stream the simulated amplifier into it:
 
 ```
 pip install websockets numpy
-python examples/receiver.py --save eeg.csv          # prints a one-time link: ws://127.0.0.1:8765/bridge/<token>
+python examples/python/receiver.py --save eeg.csv   # prints a one-time link: ws://127.0.0.1:8765/bridge/<token>
 bci-bridge connect ws://127.0.0.1:8765/bridge/<token> --simulate
 ```
 
@@ -105,6 +117,9 @@ Copyright (C) 2026 Nesar Ahmad Bahin.
 The code is licensed under the **GNU General Public License v3.0 or later** ([LICENSE](LICENSE)): you may use it for any
 purpose, including commercial, and study, change and share it. Versions you distribute must stay under the GPL with
 their source code available.
+
+The [examples](examples) are under the **MIT licence** ([examples/LICENSE](examples/LICENSE)) instead, so you can copy
+them into your own website or application, open source or not.
 
 The name **"BCI Bridge"** and its icon identify the official app; modified versions you share must use a different name
 and icon ([TRADEMARKS.md](TRADEMARKS.md)).

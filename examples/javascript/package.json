@@ -1,0 +1,10 @@
+{
+  "name": "bci-bridge-web-example",
+  "description": "A small website that receives live EEG from BCI Bridge and draws it.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18.3" },
+  "dependencies": { "ws": "^8.17.1" }
+}

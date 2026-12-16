@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live EEG</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --ink: #1b1f24; --muted: #5d6671; --line: #dde1e6;
+          --accent: #1f6fd0; --on-accent: #fff; --marker: #b4530a; --good: #1a7f37; --bad: #b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171b; --card: #1c2025; --ink: #e8eaed; --muted: #9aa4af; --line: #333a42;
+            --accent: #6aa9f4; --on-accent: #10151b; --marker: #f0a35e; --good: #5fc97a; --bad: #ff8a7d; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 1.5rem; margin: 0 0 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  button, select, input { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 6px;
+                          background: var(--card); padding: 6px 14px; }
+  button { cursor: pointer; }
+  button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  #link { flex: 1 1 320px; min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: .9rem; }
+  #status.good { color: var(--good); } #status.bad { color: var(--bad); }
+  #time { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  ol { margin: 12px 0 0; padding-left: 20px; } .muted { color: var(--muted); }
+  dl { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
+  dt { color: var(--muted); font-size: .85rem; } dd { margin: 0; font-variant-numeric: tabular-nums; }
+  canvas { display: block; width: 100%; margin-top: 12px; }
+  code { font-size: .9em; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Live EEG</h1>
+
+  <section class="card">
+    <div class="row">
+      <button id="start" class="main">Start session</button>
+      <button id="stop" hidden>Stop</button>
+      <span id="status" role="status">Start a session to get a link for BCI Bridge.</span>
+      <span id="time"></span>
+    </div>
+    <div id="invite" hidden>
+      <div class="row" style="margin-top: 12px">
+        <input id="link" readonly aria-label="Session link">
+        <button id="copy">Copy</button>
+      </div>
+      <ol>
+        <li>Open BCI Bridge and choose your EEG stream.</li>
+        <li>Paste this link and press <strong>Connect</strong>. The link works once.</li>
+      </ol>
+      <p class="muted" style="margin-bottom: 0">No amplifier? Press <strong>Start simulated amplifier</strong> in BCI Bridge first.</p>
+    </div>
+  </section>
+
+  <section id="live" class="card" hidden>
+    <dl id="facts"></dl>
+    <canvas id="chart" role="img" aria-label="The last seconds of EEG, one line per channel"></canvas>
+    <div class="row" style="margin-top: 12px">
+      <label>Height of one line <select id="scale"></select></label>
+      <span id="marker" class="muted"></span>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const WINDOW_S = 5;                  // seconds of EEG on the chart
+const SCALES = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+
+let ws = null;                       // connection to the server; the session lasts as long as it is open
+let stream = null;                   // what is being received (see onStarted)
+let expires = 0;
+
+// ---------------------------------------------------------------- the session
+
+// The page's own address is the server's address, so the link is right on localhost and behind HTTPS (wss://) alike.
+function socketUrl(path) {
+  const url = new URL(path, location.href);
+  url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  return url.href;
+}
+
+function start() {
+  const socket = ws = new WebSocket(socketUrl("view"));
+  socket.binaryType = "arraybuffer";
+  let message = "Lost the connection to the server.";
+  socket.onmessage = ({ data }) => {
+    if (ws !== socket) return;       // stopped meanwhile
+    if (data instanceof ArrayBuffer) { onBlock(data); return; }
+    const m = JSON.parse(data);
+    if (m.type === "session") onSession(m);
+    else if (m.type === "started") onStarted(m);
+    else if (m.type === "values") Object.entries(m.values).forEach(([name, text]) => fact(name, text));
+    else if (m.type === "marker") onMarker(m);
+    else if (m.type === "ended") message = m.message;
+  };
+  socket.onclose = () => { if (ws === socket) ended(message, "bad"); };
+  $("live").hidden = true;
+  $("start").hidden = true;
+  $("stop").hidden = false;
+  setStatus("Starting…");
+}
+
+function stop() {                    // closing the connection ends the session and disconnects BCI Bridge
+  const socket = ws;
+  ended("Session stopped.");
+  socket.close();
+}
+
+function ended(message, kind) {
+  ws = null;
+  expires = 0;
+  $("time").textContent = "";
+  $("invite").hidden = true;
+  $("stop").hidden = true;
+  $("start").hidden = false;
+  $("start").textContent = "Start a new session";
+  setStatus(message, kind);
+}
+
+function setStatus(text, kind = "") { $("status").textContent = text; $("status").className = kind; }
+
+function onSession(m) {
+  expires = Date.now() + 1000 * m.expires_in;
+  $("link").value = socketUrl(`bridge/${m.token}`);
+  $("invite").hidden = false;
+  setStatus("Waiting for BCI Bridge…");
+}
+
+async function copyLink() {
+  $("link").select();
+  try { await navigator.clipboard.writeText($("link").value); }
+  catch { document.execCommand("copy"); }          // pages without HTTPS on another computer
+  $("copy").textContent = "Copied";
+  setTimeout(() => { $("copy").textContent = "Copy"; }, 1500);
+}
+
+setInterval(() => {
+  if (!expires) return;
+  const s = Math.max(0, Math.round((expires - Date.now()) / 1000));
+  $("time").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left`;
+}, 500);
+
+// ---------------------------------------------------------------- receiving
+
+function onStarted(m) {
+  const size = Math.ceil(WINDOW_S * m.sfreq);
+  stream = {
+    ...m, size,
+    data: m.channels.map(() => new Float32Array(size)),    // ring buffers: sample s is at index s % size
+    count: 0,                        // samples received
+    nextSeq: 0, lost: 0,
+    time: NaN, timeAt: 0,            // LSL time of sample number timeAt
+    markers: [],                     // {at: sample number, label}
+    autoScale: 0,                    // automatic height of one line on the chart
+  };
+  $("facts").replaceChildren();
+  fact("Amplifier", m.source || "unknown");
+  fact("Channels", m.channels.length);
+  fact("Sampling rate", `${m.sfreq} Hz`);
+  $("marker").textContent = "";
+  const auto = new Option("automatic", "");
+  $("scale").replaceChildren(auto, ...SCALES.map((v) => new Option(`${v} ${m.units}`, v)));
+  $("invite").hidden = true;
+  $("live").hidden = false;
+  setStatus("Receiving live EEG.", "good");
+}
+
+function fact(name, text) {
+  let dd = [...$("facts").children].find((d) => d.dataset.name === name)?.lastChild;
+  if (!dd) {
+    const div = document.createElement("div"), dt = document.createElement("dt");
+    dd = document.createElement("dd");
+    div.dataset.name = dt.textContent = name;
+    div.append(dt, dd);
+    $("facts").append(div);
+  }
+  dd.textContent = text;
+}
+
+// One block, as BCI Bridge sends it: a little-endian header, then float32 values, sample by sample.
+function onBlock(buffer) {
+  const s = stream, view = new DataView(buffer);
+  const seq = view.getUint32(0, true), n = view.getUint16(4, true), k = view.getUint16(6, true);
+  if (s.timestamps) { s.time = view.getFloat64(8, true); s.timeAt = s.count; }
+  const values = new Float32Array(buffer, s.timestamps ? 16 : 8, n * k);
+  for (let i = 0; i < n; i++) {
+    const at = (s.count + i) % s.size;
+    for (let c = 0; c < k; c++) s.data[c][at] = values[i * k + c];
+  }
+  s.count += n;
+  s.lost += seq - s.nextSeq;
+  s.nextSeq = seq + 1;
+  fact("Received", `${(s.count / s.sfreq).toFixed(0)} s`);
+  fact("Lost blocks", s.lost);
+  if (!s.drawing) { s.drawing = true; requestAnimationFrame(() => { s.drawing = false; if (s === stream) draw(); }); }
+}
+
+function onMarker(m) {
+  const s = stream, label = [m.value].flat().join(", ");
+  // With timestamps, the marker goes to the exact sample it belongs to; otherwise to the newest one.
+  const at = Number.isFinite(s.time) ? s.timeAt + (m.time - s.time) * s.sfreq : s.count;
+  s.markers.push({ at, label });
+  s.markers = s.markers.filter((x) => x.at > s.count - s.size);
+  $("marker").textContent = `Last marker: ${label}`;
+}
+
+// ---------------------------------------------------------------- the chart
+
+function niceScale(v) { return SCALES.find((x) => x >= v) ?? SCALES.at(-1); }
+
+function draw() {
+  const s = stream, canvas = $("chart"), k = s.channels.length;
+  const first = Math.max(0, s.count - s.size), shown = s.count - first;
+  if (!shown) return;
+
+  const css = getComputedStyle(document.documentElement);
+  const color = (name) => css.getPropertyValue(name).trim();
+  const lane = Math.max(16, Math.min(48, 640 / k)), left = 64, top = 20, bottom = 24;
+  const width = canvas.parentElement.clientWidth - 32, height = top + k * lane + bottom;
+  const dpr = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    canvas.style.height = `${height}px`;
+  }
+  const g = canvas.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, width, height);
+  g.font = "12px system-ui, sans-serif";
+
+  // Each line is centred on its own average (for display only): amplifiers often add a large constant offset.
+  const stats = s.data.map((d) => {
+    let sum = 0, sq = 0;
+    for (let i = 0; i < shown; i++) sum += d[i];
+    const mean = sum / shown;
+    for (let i = 0; i < shown; i++) sq += (d[i] - mean) ** 2;
+    return { mean, sd: Math.sqrt(sq / shown) };
+  });
+  const typical = stats.map((x) => x.sd).sort((a, b) => a - b)[k >> 1];
+  const wanted = 5 * typical;                                    // change it only when clearly off, so it doesn't jump around
+  if (wanted > s.autoScale || wanted < s.autoScale / 4) s.autoScale = niceScale(wanted);
+  const perLane = +$("scale").value || s.autoScale;
+  $("scale").options[0].text = `automatic (${s.autoScale} ${s.units})`;
+
+  const plotW = width - left, xOf = (sample) => left + ((sample - first) / s.size) * plotW;
+
+  g.strokeStyle = color("--line");                               // one grid line per second
+  g.fillStyle = color("--muted");
+  g.textAlign = "center";
+  for (let sec = Math.ceil(first / s.sfreq); sec * s.sfreq <= first + s.size; sec++) {
+    const x = Math.round(xOf(sec * s.sfreq)) + 0.5;
+    g.beginPath(); g.moveTo(x, top); g.lineTo(x, top + k * lane); g.stroke();
+    if (x > left + 10 && x < width - 14) g.fillText(`${sec} s`, x, height - 8);
+  }
+
+  g.textAlign = "left";
+  g.textBaseline = "middle";
+  const perPixel = Math.max(1, Math.floor(s.size / plotW));      // several samples per pixel: draw their range
+  for (let c = 0; c < k; c++) {
+    const d = s.data[c], mid = top + (c + 0.5) * lane;
+    const yOf = (v) => mid - Math.max(-1, Math.min(1, (v - stats[c].mean) / perLane)) * lane;
+    g.fillStyle = color("--ink");
+    g.fillText(s.channels[c], 0, mid, left - 8);
+    g.strokeStyle = color("--accent");
+    g.beginPath();
+    for (let p = first; p < s.count; p += perPixel) {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = p; i < Math.min(p + perPixel, s.count); i++) {
+        const v = d[i % s.size];
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      const x = xOf(p);
+      g.lineTo(x, yOf(lo));
+      if (hi !== lo) g.lineTo(x, yOf(hi));
+    }
+    g.stroke();
+  }
+
+  g.strokeStyle = g.fillStyle = color("--marker");
+  for (const { at, label } of s.markers) {
+    if (at < first || at > s.count) continue;
+    const x = xOf(at);
+    g.beginPath(); g.moveTo(x, top - 4); g.lineTo(x, top + k * lane); g.stroke();
+    g.fillText(label, Math.min(x + 4, width - g.measureText(label).width), 8);
+  }
+  g.textBaseline = "alphabetic";
+}
+
+$("start").addEventListener("click", start);
+$("stop").addEventListener("click", stop);
+$("copy").addEventListener("click", copyLink);
+$("scale").addEventListener("change", draw);
+</script>
+</body>
+</html>
