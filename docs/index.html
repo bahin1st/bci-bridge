@@ -120,7 +120,7 @@
 <div class="wrap layout">
 <nav class="toc" aria-label="On this page">
   <a href="#start">Get started</a>
-  <a href="#try">Try it without a cap</a>
+  <a href="#try">The example website</a>
   <a href="#install">Install</a>
   <a href="#app">The app explained</a>
   <a href="#amplifier">Your amplifier</a>
@@ -137,17 +137,24 @@
 <main>
 <section id="start">
   <h2>Get started</h2>
-  <p>You need a Windows computer, an amplifier whose software has <strong>LSL output</strong>, and a website or application that
-    accepts BCI Bridge. Missing one of the last two? <a href="#try">Try it without them</a>.</p>
+  <p>You need a Windows computer and an amplifier whose software has <strong>LSL output</strong>. No amplifier? The app has a
+    simulated one. You also need a website that receives the EEG: we give you a free <a href="#try">example website</a> that runs on
+    your own computer.</p>
   <ol class="steps">
     <li><strong>Install the app</strong> Open the Microsoft Store, search for <b>BCI Bridge</b> by <b>Nesar Ahmad Bahin</b>, and install
       it. Or use <a href="https://apps.microsoft.com/detail/9PNK2GJBK35T">this link</a>.</li>
     <li><strong>Turn on your amplifier's LSL output</strong> It is usually a setting in the amplifier's recording software.
-      <a href="#amplifier">More about amplifiers</a>.</li>
-    <li><strong>Copy the session link</strong> Start a session on the receiving website and copy the link it gives you. It starts
-      with <code>wss://</code>, or with <code>https://</code> on some sites.</li>
+      <a href="#amplifier">More about amplifiers</a>. No amplifier? Press <b>Start simulated amplifier</b> in BCI Bridge.</li>
+    <li><strong>Get a session link</strong> The link tells BCI Bridge where to send the EEG. It comes from the website that will receive it:
+      <ul>
+        <li><b>Your first time, or no website yet:</b> <a href="#try">download and start the example website</a>. Press
+          <b>Start session</b> on its page, then <b>Copy</b>.</li>
+        <li><b>A research group or company gave you a website:</b> start a session there and copy its link.</li>
+      </ul></li>
     <li><strong>Connect</strong> In BCI Bridge, press <b>Refresh</b>, choose your EEG stream, paste the link and press <b>Connect</b>.</li>
   </ol>
+  <p class="note"><strong>Your EEG stays with you.</strong> The example website runs only on your computer. It shows the EEG on the page
+    and doesn't save it, share it or send it anywhere else.</p>
   <p>The status line turns green and the numbers below it start counting. Press <b>Disconnect</b> when you're done.</p>
   <figure>
     <img src="assets/app.png" width="900" height="720" alt="The BCI Bridge window while streaming: an EEG stream and a marker stream are chosen, and the status says Connected: receiving 32 channels.">
@@ -156,20 +163,22 @@
 </section>
 
 <section id="try">
-  <h2>Try it without a cap</h2>
-  <p>The app has a simulated amplifier, and the example website receives its signal on your own computer. Together they show you
-    the whole path in a few minutes. You need <a href="https://www.python.org/downloads/">Python 3.9 or newer</a>.</p>
+  <h2>The example website</h2>
+  <p>This small website gives you a session link and shows the EEG live. It runs on your own computer, and it works with a real
+    amplifier or the simulated one. You need <a href="https://www.python.org/downloads/">Python 3.9 or newer</a>.</p>
   <ol class="steps">
     <li><strong>Download the examples</strong> Get the
-      <a href="https://github.com/bahin1st/bci-bridge/archive/refs/heads/main.zip">project as a ZIP</a>, unpack it, and open a terminal
-      in the folder <code>examples/python</code>.</li>
+      <a href="https://github.com/bahin1st/bci-bridge/archive/refs/heads/main.zip">project as a ZIP</a>, unpack it, and open the folder
+      <code>examples/python</code>. Right-click an empty spot in it and choose <b>Open in Terminal</b>.</li>
     <li><strong>Start the example website</strong>
       <div class="code"><pre><code>pip install websockets numpy
-python server.py</code></pre></div></li>
+python server.py</code></pre></div>
+      Keep this window open while you use the website.</li>
     <li><strong>Get a link</strong> Open <a href="http://localhost:8080">http://localhost:8080</a>, press <b>Start session</b>, then <b>Copy</b>.</li>
-    <li><strong>Stream</strong> In BCI Bridge, press <b>Start simulated amplifier</b>, then <b>Refresh</b>. Choose the simulated stream,
-      paste the link and press <b>Connect</b>.</li>
+    <li><strong>Stream</strong> In BCI Bridge, choose your amplifier's stream, paste the link and press <b>Connect</b>. No amplifier?
+      Press <b>Start simulated amplifier</b> first, then <b>Refresh</b>, and choose the simulated stream.</li>
   </ol>
+  <p>To finish, press <b>Stop</b> on the page and close the terminal window. Nothing is saved, and no EEG leaves your computer.</p>
   <figure>
     <img src="assets/website.webp" width="1300" height="1211" loading="lazy" alt="The example website showing 32 lines of live EEG with two stimulus markers.">
     <figcaption>The example website. Choose the simulated marker stream too, and "stimulus" appears every 2 seconds.</figcaption>

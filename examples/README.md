@@ -56,7 +56,7 @@ Your processing goes at the top of the server file:
 - `on_marker` / `onMarker` gets every event marker, such as "stimulus".
 - `SFREQ` is the sampling rate you want: 500 Hz by default, any other number, or `"native"` for the amplifier's own rate.
 
-Nothing is stored unless you add it.
+The example doesn't save the EEG or send it anywhere except to its own page. It stores something only if you add that.
 
 ### Put it online
 
