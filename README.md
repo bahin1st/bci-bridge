@@ -23,8 +23,8 @@ participant's brain signals live.
 
 ## Install
 
-- **Windows:** install **[BCI Bridge from the Microsoft Store](https://apps.microsoft.com/detail/9PNK2GJBK35T)** (free, by
-  Nesar Ahmad Bahin). No Python needed, and the Store keeps it up to date.
+- **Windows:** install **[BCI Bridge from the Microsoft Store](https://apps.microsoft.com/detail/9PNK2GJBK35T)** (free). No Python
+  needed, and the Store keeps it up to date.
 - **Windows, without the Store:** download `BCI-Bridge.exe` from the [Releases](../../releases) page and double-click it.
   (This file isn't code-signed, so Windows may show "Windows protected your PC": click *More info → Run anyway*.)
 - **Any system with Python 3.9+:** `pip install git+https://github.com/bahin1st/bci-bridge`, then run `bci-bridge`.

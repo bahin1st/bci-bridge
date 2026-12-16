@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy and disclaimer · BCI Bridge</title>
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<style>
+  body { margin: 0; background: #fff; color: #14233b; font: 16px/1.65 "Segoe UI", system-ui, sans-serif; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 0 20px; }
+  header { border-bottom: 1px solid #d9e1ed; }
+  header a { display: inline-flex; align-items: center; gap: 10px; min-height: 56px; color: inherit; font-weight: 600; text-decoration: none; }
+  header img { width: 28px; height: 28px; }
+  main.wrap { padding-top: 32px; padding-bottom: 56px; }
+  h1 { font-size: 2rem; line-height: 1.25; margin: 0 0 8px; }
+  h2 { font-size: 1.25rem; margin: 32px 0 8px; }
+  li { margin: 4px 0; }
+  a { color: #1a5bb8; text-underline-offset: 2px; }
+  code { font: .9em ui-monospace, Consolas, monospace; background: #f4f6fa; padding: 2px 5px; border-radius: 4px; }
+  .small { font-size: .92rem; color: #54627a; }
+  footer { border-top: 1px solid #d9e1ed; padding: 24px 0 40px; }
+</style>
+</head>
+<body>
+<header><div class="wrap"><a href="./"><img src="assets/icon.svg" alt="">BCI Bridge documentation</a></div></header>
+
+<main class="wrap">
+  <h1>Privacy policy and disclaimer</h1>
+  <p class="small">For the BCI Bridge app, its example website and this documentation. Last updated: 16 December 2026.</p>
+
+  <h2>In short</h2>
+  <p>BCI Bridge sends your EEG only to the link you paste, only while you're connected. The app's developer
+    doesn't receive it, unless the link leads to a website the developer runs. There are no accounts, no advertising and no tracking in the app.</p>
+
+  <h2>What the app sends</h2>
+  <p>When you press Connect, the app sends this to the website or application behind your session link:</p>
+  <ul>
+    <li>the EEG of the stream you chose</li>
+    <li>a description of the stream: its name, channel names and sampling rates</li>
+    <li>the version of BCI Bridge</li>
+    <li>if the website asks for them: the times of the EEG, and the events of the marker stream you chose</li>
+  </ul>
+  <p>As with any internet connection, the receiving website also sees your IP address. Sending stops when you press Disconnect or close the app.</p>
+
+  <h2>What the app stores</h2>
+  <p>The app doesn't save EEG, links or settings on your computer. Its message log is shown in the window and is gone when you close the app.
+    It leaves your computer only if you copy it and share it yourself.</p>
+
+  <h2>The receiving website</h2>
+  <p>Whoever runs the receiving website decides what happens to the EEG there. Read its privacy information before you connect. Links that start with
+    <code>wss://</code> are encrypted; links that start with <code>ws://</code> are not.</p>
+  <p>The example website that comes with BCI Bridge runs on your own computer. As provided, it shows the EEG on its page and doesn't save it or send
+    it anywhere else. The separate <code>receiver.py</code> example saves the EEG to a file only if you ask it to.</p>
+
+  <h2>Participants</h2>
+  <p>EEG is personal data. If you stream someone else's EEG, you are responsible for having their consent and for following the rules that apply
+    to you, such as data protection law and your institution's ethics requirements.</p>
+
+  <h2>Other services</h2>
+  <p>The Microsoft Store and GitHub, where you can get the app, and GitHub Pages, which hosts this documentation, have their own privacy policies. Microsoft
+    may give the developer summary statistics about the app, such as the number of installations. This documentation sets no cookies and has no analytics
+    of its own.</p>
+
+  <h2>Disclaimer</h2>
+  <ul>
+    <li>BCI Bridge is for research and education. It is <strong>not a medical device</strong>. Don't use it for diagnosis, treatment or patient monitoring.</li>
+    <li>Don't use it where a delayed, missing or wrong signal could harm someone.</li>
+    <li>It is provided without any warranty, as described in the
+      <a href="https://github.com/bahin1st/bci-bridge/blob/main/LICENSE">GNU General Public License v3.0</a>.</li>
+  </ul>
+
+  <h2>Changes and questions</h2>
+  <p>Changes to this policy are published on this page with a new date. For questions, open an
+    <a href="https://github.com/bahin1st/bci-bridge/issues">issue on GitHub</a>. Issues are public, so don't include personal data.</p>
+</main>
+
+<footer><div class="wrap small">© 2026 Nesar Ahmad Bahin</div></footer>
+</body>
+</html>

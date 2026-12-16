@@ -25,7 +25,7 @@
   .topbar .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; min-height: 56px; }
   .topbar .home { display: flex; align-items: center; gap: 10px; margin-right: auto; color: var(--ink); font-weight: 600; text-decoration: none; }
   .topbar img { width: 28px; height: 28px; }
-  h1 { font-size: 2rem; line-height: 1.25; margin: 0 0 12px; }
+  h1 { font-size: 2rem; line-height: 1.25; margin: 0 0 20px; }
   .small { font-size: .92rem; color: var(--muted); }
 
   .bridge { display: block; width: 100%; max-width: 640px; height: auto; margin: 24px 0; }
@@ -64,7 +64,6 @@
   pre code { background: none; padding: 0; overflow-wrap: normal; }
   .copy { position: absolute; top: 8px; right: 8px; font: 600 .8rem "Segoe UI", system-ui, sans-serif; color: var(--blue); background: var(--bg);
           border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
-  .wraps pre { white-space: pre-wrap; padding-right: 90px; }
   .note { background: var(--tint); border-radius: 8px; padding: 14px 18px; max-width: 46em; }
   details { border-bottom: 1px solid var(--line); padding: 12px 0; max-width: 46em; }
   summary { cursor: pointer; font-weight: 600; } details p { margin: 8px 0 4px; }
@@ -76,7 +75,6 @@
     .topbar { position: static; } html { scroll-padding-top: 16px; }
     .topbar .wrap { padding-top: 10px; padding-bottom: 10px; }
     .copy { position: static; display: block; margin: 6px 0 0 auto; }
-    .wraps pre { padding-right: 16px; }
   }
   @media (max-width: 560px) {
     .bridge text { font-size: 24px; } .bridge .sub { display: none; }
@@ -133,7 +131,6 @@
     <text x="430" y="188">BCI Bridge</text><text class="sub" x="430" y="208">on your computer</text>
     <text x="750" y="168">Website or app</text><text class="sub" x="750" y="190">receives it live</text>
   </svg>
-  <p>It is made by Nesar Ahmad Bahin for research and education. It is not a medical device.</p>
 </section>
 
 <section id="start">
@@ -142,7 +139,7 @@
     simulated one. You also need a website that receives the EEG: we give you a free <a href="#try">example website</a> that runs on
     your own computer.</p>
   <ol class="steps">
-    <li><strong>Install the app</strong> Open the Microsoft Store, search for <b>BCI Bridge</b> by <b>Nesar Ahmad Bahin</b>, and install
+    <li><strong>Install the app</strong> Open the Microsoft Store, search for <b>BCI Bridge</b>, and install
       it. Or use <a href="https://apps.microsoft.com/detail/9PNK2GJBK35T">this link</a>.</li>
     <li><strong>Turn on your amplifier's LSL output</strong> It is usually a setting in the amplifier's recording software.
       <a href="#amplifier">More about amplifiers</a>. No amplifier? Press <b>Start simulated amplifier</b> in BCI Bridge.</li>
@@ -356,12 +353,13 @@ bci-bridge connect &lt;link&gt; --simulate --markers</code></pre></div>
   <h2>Privacy and security</h2>
   <ul>
     <li>BCI Bridge sends only the streams you choose, only to the link you paste, only while you're connected.</li>
-    <li>No account, no tracking, and no copy of your EEG is kept by the app or its author.</li>
+    <li>No account, no tracking, and no copy of your EEG is kept by the app.</li>
     <li>With a <code>wss://</code> link the EEG is encrypted on its way, and the website's certificate is checked.</li>
     <li>A <code>ws://</code> link isn't encrypted. That's fine on your own computer; the app warns you if it leads to another one.</li>
     <li>What happens to the EEG afterwards is up to the receiving website. EEG is personal data: read the site's privacy information, and get
       your participant's consent.</li>
   </ul>
+  <p>The full text is in the <a href="privacy.html">privacy policy and disclaimer</a>.</p>
 </section>
 
 <section id="about">
@@ -370,15 +368,15 @@ bci-bridge connect &lt;link&gt; --simulate --markers</code></pre></div>
     <a href="https://github.com/bahin1st/bci-bridge/blob/main/LICENSE">GNU General Public License v3.0 or later</a>. You may use it for any purpose,
     including commercial. Changed versions you share must stay open source and use
     <a href="https://github.com/bahin1st/bci-bridge/blob/main/TRADEMARKS.md">another name and icon</a>. The examples are MIT licensed.</p>
-  <p>If you use it in research, please cite it:</p>
-  <div class="code wraps"><pre><code>Bahin, N. A. (2026). BCI Bridge: streaming EEG from any LSL amplifier to web applications (Version 1.2.0) [Computer software]. https://github.com/bahin1st/bci-bridge</code></pre></div>
+  <p>If you use it in research, please cite it. Open <a href="https://github.com/bahin1st/bci-bridge">BCI Bridge on GitHub</a> and press
+    <b>Cite this repository</b> on the right to copy the citation.</p>
   <p>See the <a href="https://github.com/bahin1st/bci-bridge/releases">releases</a> for what changed in each version. Questions, ideas and
     improvements are welcome on <a href="https://github.com/bahin1st/bci-bridge/issues">GitHub</a>.</p>
 </section>
 </main>
 </div>
 
-<footer><div class="wrap small">© 2026 Nesar Ahmad Bahin. For research and education; not a medical device.</div></footer>
+<footer><div class="wrap small">© 2026 Nesar Ahmad Bahin · <a href="privacy.html">Privacy policy</a></div></footer>
 
 <script>
 // Copy buttons on the code blocks

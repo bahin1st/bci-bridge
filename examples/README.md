@@ -13,7 +13,7 @@ Receive live EEG from BCI Bridge in your own code. Download this `examples` fold
 
 BCI Bridge is the app that reads the amplifier and sends the EEG to your code.
 
-- **Windows:** open the Microsoft Store, search for **BCI Bridge** by **Nesar Ahmad Bahin**, and install it (free), or
+- **Windows:** open the Microsoft Store, search for **BCI Bridge**, and install it (free), or
   use this link: [BCI Bridge in the Microsoft Store](https://apps.microsoft.com/detail/9PNK2GJBK35T).
 - **macOS, Linux, or without the Store:** with Python 3.9 or newer, run
   `pip install git+https://github.com/bahin1st/bci-bridge`, then start it with `bci-bridge`.
