@@ -136,23 +136,20 @@
 <section id="start">
   <h2>Set it up</h2>
   <p>You need a Windows computer and an amplifier whose software has <strong>LSL output</strong>. No amplifier? The app has a
-    simulated one. You also need a website that receives the EEG: we give you a free <a href="#try">example website</a> that runs on
-    your own computer.</p>
+    simulated one. You also need a website that receives the EEG: there is a free <a href="#try">example website</a> that you can
+    run yourself.</p>
   <ol class="steps">
     <li><strong>Install the app</strong> Open the Microsoft Store, search for <b>BCI Bridge</b>, and install
       it. Or use <a href="https://apps.microsoft.com/detail/9PNK2GJBK35T">this link</a>.</li>
     <li><strong>Turn on your amplifier's LSL output</strong> It is usually a setting in the amplifier's recording software.
       <a href="#amplifier">More about amplifiers</a>. No amplifier? Press <b>Start simulated amplifier</b> in BCI Bridge.</li>
-    <li><strong>Get a session link</strong> The link tells BCI Bridge where to send the EEG. It comes from the website that will receive it:
-      <ul>
-        <li><b>Your first time, or no website yet:</b> <a href="#try">download and start the example website</a>. Press
-          <b>Start session</b> on its page, then <b>Copy</b>.</li>
-        <li><b>A research group or company gave you a website:</b> start a session there and copy its link.</li>
-      </ul></li>
+    <li><strong>Get a session link</strong> The link tells BCI Bridge where to send the EEG. Start the
+      <a href="#try">example website</a>, on your own computer or <a href="#online">on your own server</a>. Press <b>Start session</b> on its
+      page, then <b>Copy</b>.</li>
     <li><strong>Connect</strong> In BCI Bridge, press <b>Refresh</b>, choose your EEG stream, paste the link and press <b>Connect</b>.</li>
   </ol>
-  <p class="note"><strong>Your EEG stays with you.</strong> The example website runs only on your computer. It shows the EEG on the page
-    and doesn't save it, share it or send it anywhere else.</p>
+  <p class="note"><strong>Your EEG stays with you.</strong> The example website runs on your own computer or server. It shows the EEG on
+    its page and doesn't save it, share it or send it anywhere else.</p>
   <p>The status line turns green and the numbers below it start counting. Press <b>Disconnect</b> when you're done.</p>
   <figure>
     <img src="assets/app.png" width="900" height="720" alt="The BCI Bridge window while streaming: an EEG stream and a marker stream are chosen, and the status says Connected: receiving 32 channels.">
@@ -162,8 +159,8 @@
 
 <section id="try">
   <h2>The example website</h2>
-  <p>This small website gives you a session link and shows the EEG live. It runs on your own computer, and it works with a real
-    amplifier or the simulated one. You need <a href="https://www.python.org/downloads/">Python 3.9 or newer</a>.</p>
+  <p>This small website gives you a session link and shows the EEG live. It works with a real
+    amplifier or the simulated one. These steps run it on your own computer; you can also <a href="#online">put it on your own server</a>. You need <a href="https://www.python.org/downloads/">Python 3.9 or newer</a>.</p>
   <ol class="steps">
     <li><strong>Download the examples from GitHub</strong> Open <a href="https://github.com/bahin1st/bci-bridge">BCI Bridge on GitHub</a>, press
       the green <b>Code</b> button and choose <b>Download ZIP</b>. Unpack it and open the folder <code>examples/python</code>
@@ -316,7 +313,7 @@ bci-bridge connect &lt;link&gt; --simulate --markers</code></pre></div>
   <p>The <a href="https://github.com/bahin1st/bci-bridge/blob/main/docs/PROTOCOL.md">protocol reference</a> describes every message and byte,
     with decoding code in Python and JavaScript. Protocol version 1 is stable: new features are optional, and a breaking change would
     get a new version number.</p>
-  <h3>Put it online</h3>
+  <h3 id="online">Put it online</h3>
   <p>Serve your site over HTTPS, so that the links start with <code>wss://</code> and the EEG is encrypted. The
     <a href="https://github.com/bahin1st/bci-bridge/tree/main/examples#put-it-online">examples' instructions</a> include a server configuration, and the
     protocol reference ends with a security checklist.</p>
