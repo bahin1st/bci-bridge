@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BCI Bridge: live EEG from your amplifier to the web</title>
+<meta name="description" content="BCI Bridge is a free, open-source app that streams live EEG from any Lab Streaming Layer amplifier to a website or application. Download, setup guide and full documentation.">
+<meta property="og:title" content="BCI Bridge">
+<meta property="og:description" content="Live EEG from your amplifier to the web. Free and open source.">
+<meta property="og:image" content="https://bahin1st.github.io/bci-bridge/assets/icon-512.png">
+<meta property="og:url" content="https://bahin1st.github.io/bci-bridge/">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<style>
+  :root { --bg: #fff; --tint: #f1f5fb; --ink: #14233b; --muted: #54627a; --line: #d9e1ed;
+          --blue: #1a5bb8; --blue-strong: #143f82; --on-blue: #fff; --signal: #e8701a; --code: #f4f6fa; color-scheme: light; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1722; --tint: #162132; --ink: #e6ecf5; --muted: #9dabc0; --line: #2a384d;
+            --blue: #7db2f7; --blue-strong: #a9ccfa; --on-blue: #0f1722; --signal: #ff9a52; --code: #18232f; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 "Segoe UI", system-ui, sans-serif; }
+  a { color: var(--blue); text-underline-offset: 2px; }
+  a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+
+  .hero { background: var(--tint); border-bottom: 1px solid var(--line); padding: 48px 0 40px; }
+  .brand { display: flex; align-items: center; gap: 20px; }
+  .brand img { width: 88px; height: 88px; }
+  h1 { font-size: clamp(2rem, 5vw, 2.9rem); line-height: 1.1; margin: 0; letter-spacing: -.02em; }
+  .lead { font-size: 1.2rem; max-width: 40em; margin: 20px 0 24px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .btn { display: inline-block; padding: 10px 20px; border-radius: 8px; border: 1.5px solid var(--blue); font-weight: 600; text-decoration: none; }
+  .btn.main { background: var(--blue); color: var(--on-blue); }
+  .btn:hover { border-color: var(--blue-strong); } .btn.main:hover { background: var(--blue-strong); }
+  .small { font-size: .92rem; color: var(--muted); }
+
+  .bridge { display: block; width: 100%; max-width: 860px; height: auto; margin: 32px auto 0; }
+  .bridge text { fill: var(--ink); font: 600 17px "Segoe UI", system-ui, sans-serif; text-anchor: middle; }
+  .bridge .sub { fill: var(--muted); font-weight: 400; font-size: 14px; }
+
+  .layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 56px; padding-top: 40px; padding-bottom: 64px; }
+  nav.toc { position: sticky; top: 24px; align-self: start; max-height: calc(100vh - 48px); overflow: auto; }
+  nav.toc a { display: block; padding: 5px 12px; border-left: 2px solid var(--line); color: var(--muted); text-decoration: none; font-size: .95rem; }
+  nav.toc a:hover { color: var(--ink); }
+  nav.toc a[aria-current] { color: var(--blue); border-color: var(--blue); font-weight: 600; }
+  main > section { margin-bottom: 56px; }
+  main p, main ul, main ol { max-width: 44em; }
+  h2 { font-size: 1.7rem; line-height: 1.25; margin: 0 0 12px; letter-spacing: -.01em; }
+  h3 { font-size: 1.12rem; margin: 28px 0 8px; }
+  li { margin: 4px 0; }
+
+  ol.steps { list-style: none; counter-reset: step; padding: 0; margin: 24px 0; }
+  ol.steps > li { counter-increment: step; position: relative; padding: 0 0 22px 52px; margin: 0; }
+  ol.steps > li::before { content: counter(step); position: absolute; left: 0; top: -2px; width: 34px; height: 34px; border-radius: 50%;
+                          background: var(--blue); color: var(--on-blue); font-weight: 700; display: grid; place-items: center; }
+  ol.steps > li:not(:last-child)::after { content: ""; position: absolute; left: 16px; top: 36px; bottom: 4px; width: 2px; background: var(--line); }
+  ol.steps strong:first-child { display: block; }
+
+  figure { margin: 24px 0; } figcaption { margin-top: 8px; font-size: .92rem; color: var(--muted); }
+  figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .scroll { overflow-x: auto; margin: 16px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: .97rem; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 16px 10px 0; border-bottom: 1px solid var(--line); }
+  td:first-child { min-width: 9em; } thead th { color: var(--muted); font-weight: 600; }
+  code { font: .9em ui-monospace, Consolas, monospace; background: var(--code); padding: 2px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .code { position: relative; margin: 14px 0; }
+  pre { margin: 0; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; line-height: 1.5; }
+  pre code { background: none; padding: 0; overflow-wrap: normal; }
+  .copy { position: absolute; top: 8px; right: 8px; font: 600 .8rem "Segoe UI", system-ui, sans-serif; color: var(--blue); background: var(--bg);
+          border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+  .wraps pre { white-space: pre-wrap; padding-right: 90px; }
+  .note { background: var(--tint); border-radius: 8px; padding: 14px 18px; max-width: 46em; }
+  details { border-bottom: 1px solid var(--line); padding: 12px 0; max-width: 46em; }
+  summary { cursor: pointer; font-weight: 600; } details p { margin: 8px 0 4px; }
+  footer { border-top: 1px solid var(--line); padding: 24px 0 40px; }
+
+  @media (max-width: 820px) {
+    .layout { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 24px; }
+    nav.toc { position: static; max-height: none; columns: 2; }
+    .brand img { width: 64px; height: 64px; }
+    .copy { position: static; display: block; margin: 6px 0 0 auto; }
+    .wraps pre { padding-right: 16px; }
+  }
+  @media (max-width: 560px) {
+    .bridge text { font-size: 24px; } .bridge .sub { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="brand">
+      <img src="assets/icon.svg" alt="">
+      <h1>BCI Bridge</h1>
+    </div>
+    <p class="lead">Live EEG from your amplifier to the web. BCI Bridge is a small, free app that reads the EEG your amplifier
+      software publishes and sends it, in real time, to a website or application.</p>
+    <div class="actions">
+      <a class="btn main" href="https://apps.microsoft.com/detail/9PNK2GJBK35T">Get it from the Microsoft Store</a>
+      <a class="btn" href="#start">Set it up in 4 steps</a>
+      <a class="btn" href="https://github.com/bahin1st/bci-bridge">Source code</a>
+    </div>
+    <p class="small">Free and open source, by Nesar Ahmad Bahin. For research and education; not a medical device.</p>
+
+    <svg class="bridge" viewBox="0 0 860 210" role="img" aria-label="The amplifier software sends EEG to BCI Bridge over LSL. BCI Bridge sends it to a website or application over the internet.">
+      <path d="M110 118 Q430 -70 750 118" fill="none" stroke="var(--blue)" stroke-width="7" stroke-linecap="round"/>
+      <g stroke="var(--blue)" stroke-width="3" opacity=".35"><path d="M230 64V108M330 33V108M530 33V108M630 64V108"/></g>
+      <path d="M110 118H352l16-18 16 40 22-82 22 104 20-66 16 22H750" fill="none" stroke="var(--signal)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+      <g fill="var(--tint)" stroke="var(--blue)" stroke-width="7"><circle cx="110" cy="118" r="13"/><circle cx="750" cy="118" r="13"/></g>
+      <text x="110" y="168">Amplifier software</text><text class="sub" x="110" y="190">publishes EEG (LSL)</text>
+      <text x="430" y="188">BCI Bridge</text><text class="sub" x="430" y="208">on your computer</text>
+      <text x="750" y="168">Website or app</text><text class="sub" x="750" y="190">receives it live</text>
+    </svg>
+  </div>
+</header>
+
+<div class="wrap layout">
+<nav class="toc" aria-label="On this page">
+  <a href="#start">Get started</a>
+  <a href="#try">Try it without a cap</a>
+  <a href="#install">Install</a>
+  <a href="#app">The app explained</a>
+  <a href="#amplifier">Your amplifier</a>
+  <a href="#markers">Markers and timing</a>
+  <a href="#command-line">Command line</a>
+  <a href="#developers">For developers</a>
+  <a href="#data">What is sent</a>
+  <a href="#limits">What it can't do</a>
+  <a href="#privacy">Privacy and security</a>
+  <a href="#problems">Fix a problem</a>
+  <a href="#about">Licence and citing</a>
+</nav>
+
+<main>
+<section id="start">
+  <h2>Get started</h2>
+  <p>You need a Windows computer, an amplifier whose software has <strong>LSL output</strong>, and a website or application that
+    accepts BCI Bridge. Missing one of the last two? <a href="#try">Try it without them</a>.</p>
+  <ol class="steps">
+    <li><strong>Install the app</strong> Open the Microsoft Store, search for <b>BCI Bridge</b> by <b>Nesar Ahmad Bahin</b>, and install
+      it. Or use <a href="https://apps.microsoft.com/detail/9PNK2GJBK35T">this link</a>.</li>
+    <li><strong>Turn on your amplifier's LSL output</strong> It is usually a setting in the amplifier's recording software.
+      <a href="#amplifier">More about amplifiers</a>.</li>
+    <li><strong>Copy the session link</strong> Start a session on the receiving website and copy the link it gives you. It starts
+      with <code>wss://</code>, or with <code>https://</code> on some sites.</li>
+    <li><strong>Connect</strong> In BCI Bridge, press <b>Refresh</b>, choose your EEG stream, paste the link and press <b>Connect</b>.</li>
+  </ol>
+  <p>The status line turns green and the numbers below it start counting. Press <b>Disconnect</b> when you're done.</p>
+  <figure>
+    <img src="assets/app.png" width="900" height="720" alt="The BCI Bridge window while streaming: an EEG stream and a marker stream are chosen, and the status says Connected: receiving 32 channels.">
+    <figcaption>BCI Bridge while streaming 32 channels.</figcaption>
+  </figure>
+</section>
+
+<section id="try">
+  <h2>Try it without a cap</h2>
+  <p>The app has a simulated amplifier, and the example website receives its signal on your own computer. Together they show you
+    the whole path in a few minutes. You need <a href="https://www.python.org/downloads/">Python 3.9 or newer</a>.</p>
+  <ol class="steps">
+    <li><strong>Download the examples</strong> Get the
+      <a href="https://github.com/bahin1st/bci-bridge/archive/refs/heads/main.zip">project as a ZIP</a>, unpack it, and open a terminal
+      in the folder <code>examples/python</code>.</li>
+    <li><strong>Start the example website</strong>
+      <div class="code"><pre><code>pip install websockets numpy
+python server.py</code></pre></div></li>
+    <li><strong>Get a link</strong> Open <a href="http://localhost:8080">http://localhost:8080</a>, press <b>Start session</b>, then <b>Copy</b>.</li>
+    <li><strong>Stream</strong> In BCI Bridge, press <b>Start simulated amplifier</b>, then <b>Refresh</b>. Choose the simulated stream,
+      paste the link and press <b>Connect</b>.</li>
+  </ol>
+  <figure>
+    <img src="assets/website.webp" width="1300" height="1211" loading="lazy" alt="The example website showing 32 lines of live EEG with two stimulus markers.">
+    <figcaption>The example website. Choose the simulated marker stream too, and "stimulus" appears every 2 seconds.</figcaption>
+  </figure>
+  <p>The simulated signal is made up: use it to test the connection, not your analysis.</p>
+</section>
+
+<section id="install">
+  <h2>Install</h2>
+  <h3>Windows</h3>
+  <p><a href="https://apps.microsoft.com/detail/9PNK2GJBK35T">BCI Bridge in the Microsoft Store</a> is the easiest way, and the Store keeps it up to date.</p>
+  <p>Without the Store, download <code>BCI-Bridge.exe</code> from the
+    <a href="https://github.com/bahin1st/bci-bridge/releases/latest">latest release</a> and double-click it. That file isn't signed, so
+    Windows may show "Windows protected your PC". Choose <b>More info</b>, then <b>Run anyway</b>.</p>
+  <h3>macOS and Linux</h3>
+  <p>Install it with Python 3.9 or newer and Git:</p>
+  <div class="code"><pre><code>pip install git+https://github.com/bahin1st/bci-bridge
+bci-bridge</code></pre></div>
+  <p>You may also need the LSL library itself; see <a href="https://github.com/labstreaminglayer/pylsl#readme">pylsl's instructions</a>.
+    BCI Bridge is developed and tested on Windows, so please <a href="https://github.com/bahin1st/bci-bridge/issues">report</a> anything that
+    doesn't work elsewhere.</p>
+</section>
+
+<section id="app">
+  <h2>The app explained</h2>
+  <p>Everything happens in the <b>Stream</b> tab. <b>Help</b> repeats the steps, and <b>About</b> shows the version and how to cite the app.</p>
+  <div class="scroll"><table>
+    <tbody>
+      <tr><td><b>EEG stream</b></td><td>The LSL streams found on your network. Choose your amplifier's.</td></tr>
+      <tr><td><b>Refresh</b></td><td>Searches again. Use it after you start the amplifier software.</td></tr>
+      <tr><td><b>Start simulated amplifier</b></td><td>Creates a made-up 32-channel EEG stream and a marker stream, for testing.</td></tr>
+      <tr><td><b>Session link</b></td><td>The link from the receiving website. It usually works once and expires after a while.</td></tr>
+      <tr><td><b>Markers</b></td><td>Optional: a stream of events from your experiment software. <a href="#markers">More about markers</a>.</td></tr>
+      <tr><td><b>Units</b></td><td>Leave it on <b>Automatic</b>. Change it only if the signal arrives much too large or too small.</td></tr>
+      <tr><td><b>Connect / Disconnect</b></td><td>Starts and stops sending.</td></tr>
+      <tr><td><b>Status and numbers</b></td><td>What the website answered, and how many seconds, channels and markers were sent.</td></tr>
+      <tr><td><b>Copy log</b></td><td>Copies the messages, for a problem report.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="amplifier">
+  <h2>Your amplifier</h2>
+  <p>BCI Bridge works with any amplifier that publishes its EEG through the
+    <a href="https://labstreaminglayer.org">Lab Streaming Layer (LSL)</a>, the usual standard for live EEG in research. Many
+    manufacturers include it in their software or offer a small LSL app. Search your amplifier's documentation for "LSL".</p>
+  <p>The stream needs:</p>
+  <ul>
+    <li><strong>A fixed sampling rate</strong>, such as 250 or 1000 Hz.</li>
+    <li><strong>Channel names</strong>, such as C3 or Cz. Without them, channels are called Ch1, Ch2 and so on. You can give the names
+      yourself on the <a href="#command-line">command line</a>.</li>
+    <li><strong>Units</strong>, if possible. Without them, BCI Bridge looks at about one second of signal to tell volts from microvolts.</li>
+  </ul>
+  <p>The amplifier can be on another computer if both are on the same network.</p>
+  <p class="note">Change gain, channels or sampling rate <strong>before</strong> you connect. If you change them during a session,
+    disconnect and connect again with a new link.</p>
+  <p>The receiving website may have its own needs, for example certain electrodes.</p>
+</section>
+
+<section id="markers">
+  <h2>Markers and timing</h2>
+  <p>Experiment software such as PsychoPy or OpenSesame can publish events, for example "stimulus shown", as an LSL marker stream.
+    Choose it under <b>Markers</b>, and each event is sent with the exact time it happened.</p>
+  <p>The EEG carries times from the same clock, so the website can find the exact sample an event belongs to, even when the internet
+    adds a delay. Both work only if the website asks for them, and need BCI Bridge 1.2 or newer.</p>
+</section>
+
+<section id="command-line">
+  <h2>Command line</h2>
+  <p>The <a href="#install">Python installation</a> also works without a window:</p>
+  <div class="code"><pre><code># list the streams on your network
+bci-bridge list
+
+# stream to a session link
+bci-bridge connect &lt;link&gt;
+
+# try it without an amplifier
+bci-bridge connect &lt;link&gt; --simulate --markers</code></pre></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Option</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>--stream NAME</code></td><td>Which EEG stream, if there are several</td></tr>
+      <tr><td><code>--markers [NAME]</code></td><td>Also send a marker stream; the name is needed only if there are several</td></tr>
+      <tr><td><code>--units uV</code></td><td>The stream's units: <code>auto</code>, <code>uV</code>, <code>mV</code> or <code>V</code></td></tr>
+      <tr><td><code>--channels "C3,Cz,C4"</code></td><td>Channel names, if the stream has none</td></tr>
+      <tr><td><code>--simulate</code></td><td>Use the simulated amplifier</td></tr>
+      <tr><td><code>--file rec.csv</code></td><td>With <code>--simulate</code>: replay a recording (<code>.npz</code> or <code>.csv</code>)</td></tr>
+      <tr><td><code>--rate 250</code></td><td>With <code>--simulate</code>: the sampling rate; needed for a <code>.csv</code> file</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="developers">
+  <h2>For developers: receive the EEG</h2>
+  <p>Your website or application can receive live EEG too. Start from the
+    <a href="https://github.com/bahin1st/bci-bridge/tree/main/examples">examples</a>: they are MIT licensed, so you can copy them into any
+    project, open source or not.</p>
+  <div class="scroll"><table>
+    <tbody>
+      <tr><td><code>python/server.py</code></td><td>The example website, in Python</td></tr>
+      <tr><td><code>javascript/server.js</code></td><td>The same website, in JavaScript (Node.js)</td></tr>
+      <tr><td><code>python/receiver.py</code></td><td>No web page: prints a link and can save the EEG to a CSV file</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Add your own processing</h3>
+  <p>One function gets every block of EEG, about 10 times per second. Run your model there, or save the data:</p>
+  <div class="code"><pre><code>def on_eeg(session, eeg, t):
+    # eeg: samples x channels, in microvolts
+    level = eeg.std()
+    return {"Signal level": f"{level:.1f} uV"}   # shown on the page</code></pre></div>
+  <h3>How a connection works</h3>
+  <ol>
+    <li>Your server creates a link with a random, one-time token, and your page shows it.</li>
+    <li>BCI Bridge opens that link as a WebSocket and sends <code>hello</code>: channel names, sampling rate, units.</li>
+    <li>Your server answers <code>ready</code>, or <code>error</code> with a message for the user. In <code>ready</code> it can ask for another
+      sampling rate, timestamps and markers.</li>
+    <li>The EEG arrives as small binary messages until one side closes the connection.</li>
+  </ol>
+  <p>The <a href="https://github.com/bahin1st/bci-bridge/blob/main/docs/PROTOCOL.md">protocol reference</a> describes every message and byte,
+    with decoding code in Python and JavaScript. Protocol version 1 is stable: new features are optional, and a breaking change would
+    get a new version number.</p>
+  <h3>Put it online</h3>
+  <p>Serve your site over HTTPS, so that the links start with <code>wss://</code> and the EEG is encrypted. The
+    <a href="https://github.com/bahin1st/bci-bridge/tree/main/examples#put-it-online">examples' instructions</a> include a server configuration, and the
+    protocol reference ends with a security checklist.</p>
+</section>
+
+<section id="data">
+  <h2>What is sent</h2>
+  <div class="scroll"><table>
+    <tbody>
+      <tr><td><b>EEG values</b></td><td>In microvolts, for every channel of the stream you chose</td></tr>
+      <tr><td><b>Sampling rate</b></td><td>500 Hz, unless the website asks for another rate or the amplifier's own</td></tr>
+      <tr><td><b>Blocks</b></td><td>One every 100 ms. Your internet connection's delay comes on top.</td></tr>
+      <tr><td><b>Filtering</b></td><td>Only a low-pass filter when the rate has to be reduced. No re-referencing, no other filters.</td></tr>
+      <tr><td><b>Description</b></td><td>Channel names, sampling rates, the stream's name and the app's version</td></tr>
+      <tr><td><b>Optional</b></td><td>Event markers, and the time of every block</td></tr>
+      <tr><td><b>Internet use</b></td><td>About 64 kB per second for 32 channels at 500 Hz</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="limits">
+  <h2>What it can't do</h2>
+  <ul>
+    <li><strong>It is made for EEG.</strong> Everything is treated as a voltage and converted to microvolts. Other steady signals, such as
+      EMG, may work but haven't been tested.</li>
+    <li><strong>One stream at a time</strong>, plus one marker stream.</li>
+    <li><strong>No streams without a fixed sampling rate</strong>, except markers.</li>
+    <li><strong>It doesn't record.</strong> Save the data in your amplifier software or on the receiving side.</li>
+    <li><strong>It doesn't analyse.</strong> That is the job of the website or application.</li>
+  </ul>
+</section>
+
+<section id="privacy">
+  <h2>Privacy and security</h2>
+  <ul>
+    <li>BCI Bridge sends only the streams you choose, only to the link you paste, only while you're connected.</li>
+    <li>No account, no tracking, and no copy of your EEG is kept by the app or its author.</li>
+    <li>With a <code>wss://</code> link the EEG is encrypted on its way, and the website's certificate is checked.</li>
+    <li>A <code>ws://</code> link isn't encrypted. That's fine on your own computer; the app warns you if it leads to another one.</li>
+    <li>What happens to the EEG afterwards is up to the receiving website. EEG is personal data: read the site's privacy information, and get
+      your participant's consent.</li>
+  </ul>
+</section>
+
+<section id="problems">
+  <h2>Fix a problem</h2>
+  <details><summary>No stream in the list</summary><p>Check that LSL output is on in your amplifier software, then press <b>Refresh</b>. If the amplifier is on
+    another computer, both must be on the same network, and the firewall must allow LSL. To check the app itself, start the simulated
+    amplifier: it should appear.</p></details>
+  <details><summary>"Could not reach…"</summary><p>Check the link and your internet connection. For the example website, check that its server is still running.</p></details>
+  <details><summary>The link is unknown, expired or already used</summary><p>Most links work once and for a limited time. Start a new session on the website and
+    paste the new link.</p></details>
+  <details><summary>The signal is far too large or too small</summary><p>Disconnect, set <b>Units</b> to what your amplifier sends, and connect again with a new link.</p></details>
+  <details><summary>"Not encrypted" warning</summary><p>The link starts with <code>ws://</code> and leads to another computer. Use it only on a network you trust, or ask the
+    website for a <code>wss://</code> link.</p></details>
+  <details><summary>No markers arrive</summary><p>Choose the marker stream before you connect. Your app must be version 1.2 or newer (see the <b>About</b> tab), and the website must ask for markers.</p></details>
+  <details><summary>"Windows protected your PC"</summary><p>This appears for the downloaded <code>.exe</code>, which isn't signed. Install the app from the Microsoft Store instead.</p></details>
+  <p>Something else? Press <b>Copy log</b> in the app and paste it into a <a href="https://github.com/bahin1st/bci-bridge/issues">report on GitHub</a>.
+    Check it first for names you don't want to make public.</p>
+</section>
+
+<section id="about">
+  <h2>Licence and citing</h2>
+  <p>BCI Bridge is free software under the
+    <a href="https://github.com/bahin1st/bci-bridge/blob/main/LICENSE">GNU General Public License v3.0 or later</a>. You may use it for any purpose,
+    including commercial. Changed versions you share must stay open source and use
+    <a href="https://github.com/bahin1st/bci-bridge/blob/main/TRADEMARKS.md">another name and icon</a>. The examples are MIT licensed.</p>
+  <p>If you use it in research, please cite it:</p>
+  <div class="code wraps"><pre><code>Bahin, N. A. (2026). BCI Bridge: streaming EEG from any LSL amplifier to web applications (Version 1.2.0) [Computer software]. https://github.com/bahin1st/bci-bridge</code></pre></div>
+  <p>See the <a href="https://github.com/bahin1st/bci-bridge/releases">releases</a> for what changed in each version. Questions, ideas and
+    improvements are welcome on <a href="https://github.com/bahin1st/bci-bridge/issues">GitHub</a>.</p>
+</section>
+</main>
+</div>
+
+<footer><div class="wrap small">© 2026 Nesar Ahmad Bahin. For research and education; not a medical device.</div></footer>
+
+<script>
+// Copy buttons on the code blocks
+for (const block of document.querySelectorAll(".code")) {
+  const button = document.createElement("button");
+  button.className = "copy";
+  button.type = "button";
+  button.textContent = "Copy";
+  button.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(block.querySelector("code").textContent); button.textContent = "Copied"; }
+    catch { button.textContent = "Select and copy"; }
+    setTimeout(() => { button.textContent = "Copy"; }, 1500);
+  });
+  block.append(button);
+}
+
+// Highlight the section being read in the menu
+const links = [...document.querySelectorAll("nav.toc a")];
+const sections = links.map((a) => document.querySelector(a.hash));
+function highlight() {
+  const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+  const current = atEnd ? sections.length - 1 : Math.max(0, sections.findLastIndex((s) => s.getBoundingClientRect().top < 120));
+  links.forEach((a, i) => { if (i === current) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current"); });
+}
+addEventListener("scroll", highlight, { passive: true });
+highlight();
+</script>
+</body>
+</html>

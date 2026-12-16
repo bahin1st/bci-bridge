@@ -13,6 +13,8 @@ A browser isn't allowed to read an amplifier, so this small app does it: it read
 **Lab Streaming Layer (LSL)** stream, converts it to microvolts at the rate the receiver asks for (500 Hz by default),
 and sends it in 100 ms blocks to the one-time session link the receiving website gives you.
 
+**Setup guide and documentation: <https://bahin1st.github.io/bci-bridge/>**
+
 - **Researchers:** install the app, paste the link, press Connect ([Use](#use)).
 - **Developers:** receive the data in your own website or application ([Receive the data yourself](#receive-the-data-yourself)).
 
